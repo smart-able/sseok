@@ -34,7 +34,6 @@
   .sub em { position: relative; font-style: normal; color: var(--hwang); }
   .sub em svg { position: absolute; left: -2px; bottom: -12px; width: calc(100% + 4px); height: 10px; }
   .spark { position: absolute; left: 92px; top: -2px; width: 58px; height: 58px; }
-  .cloud { position: absolute; right: -4px; top: 6px; width: 112px; height: 62px; }
 
   .grid { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 236px 196px 118px 66px; gap: 14px 12px; }
   .tile { position: relative; display: block; overflow: hidden; border: 3px solid var(--heuk); border-radius: 18px; text-decoration: none; padding: 14px 16px; box-shadow: 5px 6px 0 var(--deep); }
@@ -52,7 +51,7 @@
   .bok { grid-column: 1 / 3; display: flex; align-items: center; gap: 12px; padding: 0 18px; background: var(--heuk); color: var(--hwang); border-color: var(--heuk); border-radius: 16px; box-shadow: 5px 6px 0 var(--jeok); }
   .bok b { font-size: 30px; white-space: nowrap; }
   .bok i { width: 2px; height: 28px; background: var(--baek); flex-shrink: 0; }
-  .bok small { margin: 0; color: var(--baek); font-size: 16px; }
+  .bok small { margin: 0; color: var(--baek); font-size: 16px; line-height: 1.3; }
 </style>
 </head>
 <body>
@@ -63,17 +62,13 @@
     <div class="head">
       <h1 class="title">썩<br>물렀거라</h1>
       <svg class="spark" viewBox="0 0 58 58" aria-hidden="true"><g stroke="#F2C230" stroke-width="6" stroke-linecap="round"><path d="M8 30 L20 8"/><path d="M22 38 L44 18"/><path d="M30 50 L52 42"/></g></svg>
-      <svg class="cloud" viewBox="0 0 112 62" aria-hidden="true">
-        <path d="M14 50 q-12 0 -10 -12 q2 -10 14 -8 q0 -14 16 -16 q10 -12 26 -6 q16 -6 24 8 q16 -2 18 14 q10 4 6 14 q-2 6 -10 6 z" fill="#F5EEDC" stroke="#1A1A1A" stroke-width="3" stroke-linejoin="round"/>
-        <path d="M34 34 q0 -10 10 -10 q8 0 8 7 q0 5 -5 5 q-4 0 -4 -3 M64 30 q2 -9 11 -8 q7 1 6 8 q-1 4 -5 4" fill="none" stroke="#7FB8C9" stroke-width="3" stroke-linecap="round"/>
-      </svg>
       <p class="sub">짜증 나게 하는 건 다 <em>잡귀다.<svg viewBox="0 0 80 10" preserveAspectRatio="none" aria-hidden="true"><path d="M2 5 q5 -5 10 0 t10 0 t10 0 t10 0 t10 0 t10 0 t10 0 t8 0" fill="none" stroke="#F2C230" stroke-width="3" stroke-linecap="round"/></svg></em></p>
     </div>
 
     <nav class="grid" aria-label="액땜 고르기">
       <a class="tile big" href="spray.html?w=salt">
         <b>소금 뿌리기</b>
-        <small>카메라로 비추고 세게 흔들어요<br>그릇을 누르면 화면 가득</small>
+        <small>부정을 씻어 내는<br>깨끗한 소금의 힘</small>
         <svg viewBox="0 0 90 70" width="118" height="92" style="left: 12px; bottom: 10px" aria-hidden="true">
           <g stroke="#1A1A1A" stroke-width="3" stroke-linejoin="round">
             <path d="M12 36 q2 -28 33 -28 q31 0 33 28z" fill="#FFFFFF"/>
@@ -109,7 +104,7 @@
 
       <a class="tile juk" href="spray.html?w=juk">
         <b>팥죽 뿌리기</b>
-        <small>팥죽 한 사발<br>촥 뿌려 와르르</small>
+        <small>팥죽 한 사발 촥촥</small>
         <svg viewBox="0 0 120 90" width="128" height="96" style="right: 4px; bottom: 6px" aria-hidden="true">
           <g stroke="#1A1A1A" stroke-width="3" stroke-linejoin="round">
             <path d="M16 46 h84 q-3 36 -42 36 q-39 0 -42 -36z" fill="#E8E0D0"/>
@@ -123,7 +118,7 @@
 
       <a class="tile nut" href="nuts.html">
         <b>부럼 깨기</b>
-        <small>누르는 대로 껍질이 와작</small>
+        <small>껍질을 와그작 와그작</small>
         <svg viewBox="0 0 160 110" width="150" height="103" style="right: 6px; bottom: -6px" aria-hidden="true">
           <g stroke="#1A1A1A" stroke-width="3" stroke-linejoin="round">
             <path d="M40 92 q-26 -8 -22 -40 q4 -28 34 -34 l-4 16 l10 8 l-8 12 l10 10 l-6 14 l4 16z" fill="#B8743A"/>
@@ -139,7 +134,7 @@
 
       <a class="tile bok" href="bok.html">
         <b>복조리 걸기</b><i aria-hidden="true"></i>
-        <small>오늘 액땜한 만큼 복이 담겨요 →</small>
+        <small>오늘 액땜한 만큼<br>복이 담겨요 →</small>
       </a>
     </nav>
   </main>
