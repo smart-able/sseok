@@ -154,7 +154,7 @@ const beanGeo = (() => {
 })();
 const beanMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3 });
 const saltMat = new THREE.MeshStandardMaterial({ color: '#FFFFFF', roughness: 0.35, emissive: '#9A9A9A', emissiveIntensity: 0.35 });
-const jukMat = new THREE.MeshStandardMaterial({ color: '#3E0C0F', roughness: 0.45 });
+const jukMat = new THREE.MeshStandardMaterial({ color: '#4A0A0E', roughness: 0.16, envMapIntensity: 0.25 });
 const ricecake = new THREE.MeshStandardMaterial({ color: '#F3EAD8', roughness: 0.45 });
 
 const fills = {};
@@ -177,7 +177,7 @@ const fills = {};
     m.rotation.set(rnd(0, 3), rnd(0, 3), rnd(0, 3)); bean.add(m);
   }
   const juk = new THREE.Group();
-  const top = new THREE.Mesh(new THREE.CircleGeometry(0.1, 32), jukMat);
+  const top = new THREE.Mesh(new THREE.CircleGeometry(0.1, 32), new THREE.MeshStandardMaterial({ color: '#3E080B', roughness: 0.55, envMapIntensity: 0.2 }));
   top.rotation.x = -Math.PI / 2; top.position.y = 0.074; juk.add(top);
   for (const [x, z] of [[-0.03, 0.02], [0.03, 0.03], [0.005, -0.035]]) {
     const b = new THREE.Mesh(new THREE.SphereGeometry(0.016, 14, 10), ricecake); b.position.set(x, 0.074, z); juk.add(b);
@@ -229,7 +229,8 @@ const dummy = new THREE.Object3D(), qa = new THREE.Quaternion(), ax = V(0, 0, 0)
 function spawn(c, power) {
   const mouth = holder.localToWorld(V(0, 0.09, 0));
   const n = weapon === 'salt' ? Math.round(30 + 45 * power) : weapon === 'bean' ? Math.round(10 + 12 * power) : Math.round(9 + 7 * power);
-  const spread = weapon === 'salt' ? 0.5 : weapon === 'bean' ? 0.38 : 0.36;
+  // 세게 흔들수록 넓게 퍼짐 (살살 = 한 줌, 세게 = 화면 가득)
+  const spread = (weapon === 'salt' ? 0.5 : weapon === 'bean' ? 0.42 : 0.36) * (weapon === 'juk' ? 1 : 0.25 + 1.75 * power * power);
   for (let i = 0; i < n; i++) {
     const kind = weapon === 'juk' ? 'drop' : weapon;
     const big = false;
@@ -264,7 +265,7 @@ function land(o) {
 // ── 팥죽 철퍽: 크고 작은 덩어리가 여기저기 붙고, 큰 덩어리는 아래로 주르륵 ──
 const splats = [], drips = [];
 let layer = 0;
-const jukMat2 = new THREE.MeshStandardMaterial({ color: '#4C1215', roughness: 0.48 });
+const jukMat2 = new THREE.MeshStandardMaterial({ color: '#5A0F14', roughness: 0.16, envMapIntensity: 0.25 });
 function blobShape(r, k = 12) {
   const pts = [];
   for (let i = 0; i < k; i++) { const a = i / k * Math.PI * 2; const rr = r * rnd(0.78, 1.12); pts.push([Math.cos(a) * rr, Math.sin(a) * rr]); }
@@ -275,10 +276,10 @@ function blobShape(r, k = 12) {
   }
   return s;
 }
-const lump = (shape, r) => new THREE.ExtrudeGeometry(shape, { depth: r * 0.05, bevelEnabled: true, bevelThickness: r * 0.22, bevelSize: r * 0.12, bevelSegments: 3, curveSegments: 4 });
+const lump = (shape, r) => new THREE.ExtrudeGeometry(shape, { depth: r * 0.02, bevelEnabled: true, bevelThickness: r * 0.3, bevelSize: r * 0.38, bevelSegments: 6, curveSegments: 8 });
 function addLump(x, y, r, mat) {
   layer = (layer + 1) % 400;
-  const m = new THREE.Mesh(lump(blobShape(r), r), mat);
+  const m = new THREE.Mesh(lump(blobShape(r * 0.66), r), mat);
   m.position.set(x, y, PLANE + 0.004 + layer * 0.00005);
   m.rotation.z = rnd(0, 6.28);
   st.scene.add(m); splats.push(m);
@@ -297,29 +298,37 @@ function splat(at, r) {
     const b = new THREE.Mesh(new THREE.SphereGeometry(r * 0.32, 14, 10), ricecake);
     b.position.set(rnd(-0.3, 0.3) * r, rnd(-0.3, 0.3) * r, r * 0.25); m.add(b);
   }
-  // 큰 덩어리는 아래로 흘러내림
-  if (r > 0.05 && Math.random() < 0.55) {
-    for (let i = 0, k = r > 0.085 && Math.random() < 0.4 ? 2 : 1; i < k; i++) {
-      const w = r * rnd(0.16, 0.26);
+  // 덩어리 아래로 주르륵: 길이 제각각, 끝은 동그랗게 맺힘
+  if (r > 0.03) {
+    const k = r > 0.07 ? 2 + Math.floor(Math.random() * 3) : Math.random() < 0.75 ? 1 + Math.floor(Math.random() * 2) : 0;
+    for (let i = 0; i < k; i++) {
+      const w = r * rnd(0.2, 0.32);
       const mesh = new THREE.Mesh(new THREE.BufferGeometry(), mat);
       mesh.userData.drip = true;
-      mesh.position.set(at.x + rnd(-0.45, 0.45) * r, at.y - r * 0.45, m.position.z - 0.0008);
+      mesh.position.set(at.x + rnd(-0.6, 0.6) * r, at.y - r * 0.5, m.position.z - 0.0008);
       st.scene.add(mesh);
-      drips.push({ mesh, w, top: r * 0.4, len: 0, built: -1, max: rnd(0.05, 0.17) * (r / 0.06), v: rnd(0.08, 0.16) });
+      const long = Math.random() < 0.35;
+      drips.push({ mesh, w, top: r * 0.45, bulb: w * rnd(1.15, 1.6), lean: rnd(-0.25, 0.25) * w, len: 0, built: -1, max: (long ? rnd(0.3, 0.6) : rnd(0.06, 0.24)) * (r / 0.06), v: rnd(0.07, 0.15) });
     }
   }
   while (splats.length > 240) { const o = splats.shift(); st.scene.remove(o); o.geometry.dispose(); }
 }
 // 흘러내린 줄기: 위는 덩어리 속에 숨고, 아래 끝은 동그랗게 맺힘
-function dripGeometry(w, top, L) {
-  const b = w * 1.3, s = new THREE.Shape();
-  s.moveTo(-w, top);
-  s.quadraticCurveTo(-w * 0.72, -L * 0.5, -w * 0.82, -L + b * 0.6);
-  s.bezierCurveTo(-b * 1.1, -L + b * 0.1, -b * 0.85, -L - b * 1.1, 0, -L - b * 1.1);
-  s.bezierCurveTo(b * 0.85, -L - b * 1.1, b * 1.1, -L + b * 0.1, w * 0.82, -L + b * 0.6);
-  s.quadraticCurveTo(w * 0.72, -L * 0.5, w, top);
-  s.lineTo(-w, top);
-  return new THREE.ExtrudeGeometry(s, { depth: w * 0.2, bevelEnabled: true, bevelThickness: w * 0.7, bevelSize: w * 0.45, bevelSegments: 3, curveSegments: 6 });
+function dripGeometry(w, top, L, bulb, lean) {
+  const sw = w * 0.5, flare = w * 1.6;
+  const br = Math.min(bulb, w * 0.7 + L * 0.5);   // 흐를수록 끝 방울이 커짐
+  const neck = top - w * 2.2;
+  const end = Math.min(neck, -L + br * 0.9);
+  const s = new THREE.Shape();
+  s.moveTo(-flare, top);
+  s.quadraticCurveTo(-sw, top, -sw, neck);                         // 뿌리는 넓게 퍼짐
+  s.quadraticCurveTo(-sw * 0.85 + lean, (neck + end) / 2, -sw * 0.8 + lean, end);
+  s.bezierCurveTo(-br * 1.25 + lean, end - br * 0.2, -br * 0.95 + lean, -L - br * 1.05, lean, -L - br * 1.05);
+  s.bezierCurveTo(br * 0.95 + lean, -L - br * 1.05, br * 1.25 + lean, end - br * 0.2, sw * 0.8 + lean, end);
+  s.quadraticCurveTo(sw * 0.85 + lean, (neck + end) / 2, sw, neck);
+  s.quadraticCurveTo(sw, top, flare, top);
+  s.lineTo(-flare, top);
+  return new THREE.ExtrudeGeometry(s, { depth: w * 0.15, bevelEnabled: true, bevelThickness: w * 0.75, bevelSize: w * 0.42, bevelSegments: 4, curveSegments: 8 });
 }
 
 st.onFrame((dt) => {
@@ -346,7 +355,7 @@ st.onFrame((dt) => {
     const d = drips[i];
     d.len = Math.min(d.max, d.len + (d.v * (1 - d.len / d.max) + 0.006) * dt);
     if (d.len - d.built > 0.004 || d.len >= d.max) {
-      d.mesh.geometry.dispose(); d.mesh.geometry = dripGeometry(d.w, d.top, d.len); d.built = d.len;
+      d.mesh.geometry.dispose(); d.mesh.geometry = dripGeometry(d.w, d.top, d.len, d.bulb, d.lean); d.built = d.len;
     }
     if (d.len >= d.max) drips.splice(i, 1);
   }
@@ -475,13 +484,13 @@ $('snap').addEventListener('click', () => {
 });
 
 try { st.renderer.compile(st.scene, st.camera); } catch (e) {}
-// 화면 확인용: ?play 카드 없이 시작, &w=bean|juk 무기, &testhit 세 번 뿌림
+// 화면 확인용: ?play 카드 없이 시작, &w=bean|juk 무기, &testhit 세 번 뿌림, &p=0~1 흔든 세기
 const qs = new URLSearchParams(location.search);
 if (qs.has('play')) { started = true; $('gate').hidden = true; }
 if (qs.get('w')) setWeapon(qs.get('w'));
 if (qs.has('testhit')) {
   setTimeout(() => {
-    [V(-0.3, 0.3, PLANE), V(0.25, 0.05, PLANE), V(0, -0.4, PLANE)].forEach((c) => spawn(c, 0.8));
+    [V(-0.3, 0.3, PLANE), V(0.25, 0.05, PLANE), V(0, -0.4, PLANE)].forEach((c) => spawn(c, +(qs.get('p') || 0.8)));
     parts.forEach((o) => { o.p.copy(o.T); land(o); if (o.mode === 'fall') o.mode = 'dead'; });
     drips.forEach((d) => { d.len = d.max * 0.999; });
   }, 300);

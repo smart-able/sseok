@@ -369,7 +369,7 @@ function smash() {
     dv.z += rnd(0.4, 1.1); dv.y += rnd(0, 0.8);
     st.bodies.push(body(m, dv.clone(),
       new THREE.Vector3(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).normalize().multiplyScalar(rnd(4, 12)),
-      { bounce: 0.25, life: rnd(2.2, 2.8), fadeMats: [cap, side], flat: true }));
+      { bounce: 0.25, life: rnd(2.2, 2.8), fadeMats: [cap, side], inertia: 0.3 }));
   }
   capBase.dispose();
   setTimeout(() => map.dispose(), 4000);

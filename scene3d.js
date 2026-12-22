@@ -126,8 +126,9 @@ export function createStage(host, opts = {}) {
   return { renderer, scene, camera, key, world, canvas: cv, ray, toScreen, shake, bodies, onFrame: (f) => frames.push(f) };
 }
 
-// ── 단순한 물리: 중력, 상판에 튕김, 테두리에 막힘, 시간이 지나면 사라짐 ──
-// 물건의 실제 꼭짓점을 골고루 뽑아 두고, 매 순간 가장 낮은 점이 상판(높이 0)을 뚫지 않게 들어 올린다.
+// ── 강체 물리: 중력 + 충돌 충격량(튕김·마찰·회전) ──
+// 물건의 실제 꼭짓점을 골고루 뽑아 두고, 상판·벽을 뚫은 점들의 자리에서 충격량을 줘서
+// 모서리로 떨어지면 기울어 넘어지고, 굴러가다 마찰로 멈춘다.
 const q = new THREE.Quaternion(), axis = new THREE.Vector3(), sv = new THREE.Vector3(), inv = new THREE.Matrix4(), rel = new THREE.Matrix4();
 const WALL = TABLE_R - 0.1; // 소반 테두리 안쪽
 function sampleVerts(obj, max = 360) {
@@ -144,54 +145,88 @@ function sampleVerts(obj, max = 360) {
   return new Float32Array(pts);
 }
 export function body(obj, v, w, o = {}) {
-  return { obj, v, w, bounce: o.bounce ?? 0.3, life: o.life ?? 1.6, age: 0, fadeMats: o.fadeMats || [], dispose: o.dispose !== false, flat: !!o.flat, pts: sampleVerts(obj) };
+  const pts = sampleVerts(obj), sc = obj.getWorldScale(sv).x;
+  let R = 0;
+  for (let k = 0; k < pts.length; k += 3) R = Math.max(R, Math.hypot(pts[k], pts[k + 1], pts[k + 2]));
+  R = Math.max(R * sc, 1e-3);
+  return {
+    obj, v, w, bounce: o.bounce ?? 0.3, friction: o.friction ?? 0.5, life: o.life ?? 1.6, age: 0,
+    fadeMats: o.fadeMats || [], dispose: o.dispose !== false, pts, R,
+    I: (o.inertia ?? 0.35) * R * R,          // 질량 1, 회전 관성 ≈ k·R²
+    collide: !!o.collide, still: 0, sleep: false,
+  };
 }
+const cp = new THREE.Vector3(), rv = new THREE.Vector3(), vp = new THREE.Vector3(), tv = new THREE.Vector3(), nrm = new THREE.Vector3(), tmp = new THREE.Vector3();
+// 한 점(r: 무게중심→접촉점)에서 법선 n 쪽으로 충격량
+function contact(b, r, n, e) {
+  vp.crossVectors(b.w, r).add(b.v);
+  const vn = vp.dot(n);
+  if (vn >= 0) return;
+  const rn = tmp.crossVectors(r, n);
+  const jn = -(1 + (vn < -0.6 ? e : 0)) * vn / (1 + rn.lengthSq() / b.I);
+  b.v.addScaledVector(n, jn);
+  b.w.addScaledVector(rn, jn / b.I);
+  // 마찰: 미끄러지는 방향 반대로, 최대 μ·jn
+  vp.crossVectors(b.w, r).add(b.v);
+  tv.copy(vp).addScaledVector(n, -vp.dot(n));
+  const vt = tv.length();
+  if (vt < 1e-5) return;
+  tv.divideScalar(vt);
+  const rt = tmp.crossVectors(r, tv);
+  const jt = Math.min(vt / (1 + rt.lengthSq() / b.I), b.friction * jn);
+  b.v.addScaledVector(tv, -jt);
+  b.w.addScaledVector(rt, -jt / b.I);
+}
+// 평면(법선 축 ax, 높이 h) 아래로 들어간 점들을 깊이로 가중 평균 → 접촉점 하나로 충격량
+function planeHit(b, W, ax, h, n) {
+  const P = b.pts, p = b.obj.position;
+  let depth = 0, sw = 0, cx = 0, cy = 0, cz = 0;
+  for (let k = 0; k < P.length; k += 3) {
+    const x = P[k], y = P[k + 1], z = P[k + 2];
+    const wx = W[0] * x + W[4] * y + W[8] * z + W[12], wy = W[1] * x + W[5] * y + W[9] * z + W[13], wz = W[2] * x + W[6] * y + W[10] * z + W[14];
+    const d = h - (ax === 1 ? wy : wz);
+    if (d <= 0) continue;
+    const wgt = d + 1e-4;
+    cx += wx * wgt; cy += wy * wgt; cz += wz * wgt; sw += wgt;
+    if (d > depth) depth = d;
+  }
+  if (!sw) return false;
+  cp.set(cx / sw, cy / sw, cz / sw);
+  rv.subVectors(cp, p);
+  contact(b, rv, n, b.bounce);
+  p.addScaledVector(n, depth * 0.85);    // 뚫은 만큼 밀어냄
+  return true;
+}
+const UP = new THREE.Vector3(0, 1, 0), FWD = new THREE.Vector3(0, 0, 1);
 function stepBodies(list, dt, scene, world) {
+  const sub = dt > 1 / 45 ? 2 : 1, h = dt / sub;
   for (let i = list.length - 1; i >= 0; i--) {
     const b = list[i];
     b.age += dt;
-    b.v.y -= 9.8 * dt;
-    b.obj.position.addScaledVector(b.v, dt);
-    const wl = b.w.length();
-    if (wl > 1e-4) { axis.copy(b.w).divideScalar(wl); q.setFromAxisAngle(axis, wl * dt); b.obj.quaternion.premultiply(q); }
-    const p = b.obj.position;
-    b.obj.updateMatrixWorld(true);
-    const e = b.obj.matrixWorld.elements, P = b.pts;
-    let minY = Infinity, minZ = Infinity, maxR = 0, rx = 0, rz = 0;
-    for (let k = 0; k < P.length; k += 3) {
-      const x = P[k], y = P[k + 1], z = P[k + 2];
-      const wy = e[1] * x + e[5] * y + e[9] * z + e[13];
-      if (wy < minY) minY = wy;
-      const wx = e[0] * x + e[4] * y + e[8] * z + e[12], wz = e[2] * x + e[6] * y + e[10] * z + e[14];
-      if (wz < minZ) minZ = wz;
-      const r = Math.hypot(wx, wz);
-      if (r > maxR) { maxR = r; rx = wx; rz = wz; }
-    }
-    // 상판
-    if (world.floor != null && minY < world.floor) {
-      p.y -= minY - world.floor;
-      if (b.v.y < 0) { if (b.v.y < -1) b.w.multiplyScalar(0.75); b.v.y *= -b.bounce; }
-      const f = Math.exp(-6 * dt);
-      b.v.x *= f; b.v.z *= f; b.w.multiplyScalar(Math.exp(-3.5 * dt));
-      // 납작한 조각(접시 파편)은 바닥에 닿으면 넘어져서 눕는다
-      if (b.flat) {
-        const nx = e[4], ny = e[5], nz = e[6], nl = Math.hypot(nx, ny, nz) || 1;
-        const s = ny >= 0 ? 1 : -1;
-        b.w.x += (-nz / nl) * s * 30 * dt;
-        b.w.z += (nx / nl) * s * 30 * dt;
+    for (let s = 0; s < sub && !b.sleep; s++) {
+      b.v.y -= 9.8 * h;
+      b.v.multiplyScalar(Math.exp(-0.15 * h)); b.w.multiplyScalar(Math.exp(-0.4 * h));
+      b.obj.position.addScaledVector(b.v, h);
+      const wl = b.w.length();
+      if (wl > 1e-4) { axis.copy(b.w).divideScalar(wl); q.setFromAxisAngle(axis, wl * h); b.obj.quaternion.premultiply(q).normalize(); }
+      b.obj.updateMatrixWorld(true);
+      const W = b.obj.matrixWorld.elements;
+      let touch = false;
+      if (world.floor != null && b.obj.position.y - b.R < world.floor) touch = planeHit(b, W, 1, world.floor, UP) || touch;
+      if (world.wallZ != null && b.obj.position.z - b.R < world.wallZ) { if (planeHit(b, W, 2, world.wallZ, FWD)) { touch = true; b.obj.updateMatrixWorld(true); } }
+      // 소반 테두리: 밖으로 나가려 하면 안쪽으로
+      if (world.rim) {
+        const p = b.obj.position, r = Math.hypot(p.x, p.z) + b.R * 0.5;
+        if (r > WALL) {
+          nrm.set(-p.x, 0, -p.z).normalize();
+          p.addScaledVector(nrm, r - WALL);
+          const vr = b.v.dot(nrm);
+          if (vr < 0) b.v.addScaledVector(nrm, -1.4 * vr);
+        }
       }
-    }
-    // 테두리: 밖으로 나가려 하면 안쪽으로 튕김
-    // 벽(방 모드): 뚫고 들어가지 않고 튕겨 나옴
-    if (world.wallZ != null && minZ < world.wallZ) {
-      p.z += world.wallZ - minZ;
-      if (b.v.z < 0) { b.v.z *= -b.bounce; b.w.multiplyScalar(0.8); }
-    }
-    if (world.rim && maxR > WALL) {
-      const nx = rx / maxR, nz = rz / maxR, over = maxR - WALL;
-      p.x -= nx * over; p.z -= nz * over;
-      const vr = b.v.x * nx + b.v.z * nz;
-      if (vr > 0) { b.v.x -= 1.4 * vr * nx; b.v.z -= 1.4 * vr * nz; }
+      // 바닥에서 거의 멈추면 잠재움 (떨림 방지)
+      if (touch && b.v.lengthSq() < 0.004 && b.w.lengthSq() < 0.06) { if ((b.still += h) > 0.25) { b.sleep = true; b.v.set(0, 0, 0); b.w.set(0, 0, 0); } }
+      else b.still = 0;
     }
     if (b.age > b.life) {
       const o = 1 - (b.age - b.life) / 0.45;
@@ -202,6 +237,21 @@ function stepBodies(list, dt, scene, world) {
         for (const m of b.fadeMats) m.dispose();
         list.splice(i, 1);
       }
+    }
+  }
+  // 조각끼리: 둥근 테두리로 겹치지 않게 밀어냄 (collide 켠 것만)
+  for (let i = 0; i < list.length; i++) {
+    const a = list[i]; if (!a.collide) continue;
+    for (let j = i + 1; j < list.length; j++) {
+      const c = list[j]; if (!c.collide) continue;
+      const ra = a.R * 0.5, rc = c.R * 0.5;
+      nrm.subVectors(c.obj.position, a.obj.position);
+      const d = nrm.length(), over = ra + rc - d;
+      if (over <= 0 || d < 1e-6) continue;
+      nrm.divideScalar(d);
+      a.obj.position.addScaledVector(nrm, -over / 2); c.obj.position.addScaledVector(nrm, over / 2);
+      const vr = tmp.subVectors(c.v, a.v).dot(nrm);
+      if (vr < 0) { const j2 = -(1 + 0.2) * vr / 2; a.v.addScaledVector(nrm, -j2); c.v.addScaledVector(nrm, j2); a.sleep = c.sleep = false; }
     }
   }
 }
@@ -235,30 +285,67 @@ export function canvasTexture(w, h, draw, repeat) {
   return t;
 }
 
-// ── 1인칭 손 (그림): 굵은 선으로 그린 손을 3D 판 두 장으로 ──
+// ── 1인칭 손 (그림): 말랑한 점토 느낌 손을 3D 판 두 장으로 ──
 // 엄지 판은 물건 앞에, 손가락·손등·색동 소매 판은 물건 뒤에 둬서 가장자리를 쥔 것처럼 보임
 // 손 기준(그림 단위): 원점 = 쥐는 가장자리, +x = 물건 바깥쪽(팔이 뻗는 쪽). 손 길이 약 100
 // 손을 붙일 때: 손 묶음의 X = 바깥 방향, Z = 물건 앞면(나를 보는 쪽)
-const SKIN = '#F2C29C', SKIN2 = '#E5AA80', INK = '#1A1A1A';
-const STRIPES = ['#C8102E', '#F2C230', '#2E8B57', '#1D4E89', '#E8738F', '#F5EEDC'];
-const HX0 = -75, HX1 = 445, HY0 = -78, HY1 = 78, HPX = 3;
+const HX0 = -80, HX1 = 445, HY0 = -82, HY1 = 82, HPX = 3;
+// 말랑한 점토 느낌: 선 없이 부드러운 그라데이션 + 살짝 그림자
+const SK = { hi: '#FFE6D4', lite: '#FAD2B8', mid: '#F3BE9E', dark: '#E2A080', deep: '#D08B6C' };
+const BL = { hi: '#CFE0FB', lite: '#A9C5F6', mid: '#8EB0EE', dark: '#6F91DA' };
 function handTexture(front) {
   return canvasTexture((HX1 - HX0) * HPX, (HY1 - HY0) * HPX, (x) => {
     x.setTransform(HPX, 0, 0, HPX, -HX0 * HPX, -HY0 * HPX);
-    x.lineJoin = 'round'; x.lineCap = 'round'; x.strokeStyle = INK;
-    const P = (d, fill, lw = 5) => { const p = new Path2D(d); if (fill) { x.fillStyle = fill; x.fill(p); } if (lw) { x.lineWidth = lw; x.stroke(p); } };
+    const shade = (on, blur = 9, oy = 4, a = 0.28) => { x.shadowColor = on ? `rgba(140,70,45,${a})` : 'transparent'; x.shadowBlur = on ? blur * HPX : 0; x.shadowOffsetX = on ? 2 * HPX : 0; x.shadowOffsetY = on ? oy * HPX : 0; };
+    const across = (r, c) => { const g = x.createLinearGradient(0, -r, 0, r); g.addColorStop(0, c.mid); g.addColorStop(0.22, c.hi); g.addColorStop(0.5, c.lite); g.addColorStop(0.85, c.dark); g.addColorStop(1, c.deep || c.dark); return g; };
+    // 끝이 둥근 원통 (굵기가 a에서 b로 변함)
+    const tube = (ax, ay, bx, by, r0, r1, c = SK) => {
+      const ang = Math.atan2(by - ay, bx - ax), len = Math.hypot(bx - ax, by - ay);
+      x.save(); x.translate(ax, ay); x.rotate(ang);
+      const p = new Path2D();
+      p.moveTo(0, -r0); p.lineTo(len, -r1); p.arc(len, 0, r1, -Math.PI / 2, Math.PI / 2); p.lineTo(0, r0); p.arc(0, 0, r0, Math.PI / 2, Math.PI * 1.5);
+      x.fillStyle = across(Math.max(r0, r1), c); x.fill(p);
+      x.restore();
+    };
+    const blob = (cx, cy, rx, ry, rot = 0) => {
+      x.save(); x.translate(cx, cy); x.rotate(rot);
+      const g = x.createRadialGradient(-rx * 0.3, -ry * 0.35, 2, 0, 0, Math.max(rx, ry));
+      g.addColorStop(0, SK.hi); g.addColorStop(0.45, SK.lite); g.addColorStop(0.8, SK.mid); g.addColorStop(1, SK.dark);
+      x.fillStyle = g; x.beginPath(); x.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2); x.fill();
+      x.restore();
+    };
     if (!front) {
-      for (let i = 0; i < 12; i++) { x.fillStyle = STRIPES[i % STRIPES.length]; x.fillRect(158 + i * 22, -60, 23, 120); }
-      x.lineWidth = 5; x.strokeRect(158, -60, 280, 120);
-      x.fillStyle = '#F5EEDC'; x.fillRect(140, -52, 26, 104); x.strokeRect(140, -52, 26, 104);
-      P('M40 -40 C 90 -46 118 -44 142 -46 L 142 46 C 118 44 90 46 40 42 Z', SKIN);
-      for (let i = 0; i < 4; i++) { const y = -40 + i * 20.5; P(`M-34 ${y} h72 a10 10 0 0 1 0 20 h-72 a10 10 0 0 1 0 -20 Z`, SKIN2); }
-      P('M8 -38 C 30 -52 70 -50 84 -26 C 96 -4 90 30 64 44 C 40 56 14 46 8 30 Z', SKIN);
-      P('M30 16 q 14 6 26 0', null, 3);
+      // 소매 (하늘색 셔츠 소맷부리 + 단추)
+      shade(true, 10, 3, 0.22);
+      x.save();
+      const sg = x.createLinearGradient(0, -64, 0, 64);
+      sg.addColorStop(0, BL.mid); sg.addColorStop(0.2, BL.hi); sg.addColorStop(0.55, BL.lite); sg.addColorStop(1, BL.dark);
+      x.fillStyle = sg; x.beginPath(); x.roundRect(168, -64, 290, 128, 30); x.fill();
+      x.restore();
+      shade(false);
+      const cg = x.createLinearGradient(0, -60, 0, 60);
+      cg.addColorStop(0, '#B9CFF6'); cg.addColorStop(0.25, '#E4EEFD'); cg.addColorStop(0.6, '#C7D8F8'); cg.addColorStop(1, '#93AEE6');
+      x.fillStyle = cg; x.beginPath(); x.roundRect(146, -60, 34, 120, 14); x.fill();
+      x.fillStyle = BL.mid; x.beginPath(); x.arc(198, -30, 7.5, 0, 7); x.fill();
+      x.strokeStyle = BL.dark; x.lineWidth = 2; x.stroke();
+      x.fillStyle = 'rgba(255,255,255,.7)'; x.beginPath(); x.arc(196, -32, 2.5, 0, 7); x.fill();
+      x.strokeStyle = '#E58C9E'; x.lineWidth = 3.5; x.lineCap = 'round'; x.beginPath(); x.moveTo(214, 12); x.lineTo(262, 12); x.stroke();
+      // 손목·손등
+      shade(true, 8, 3, 0.2);
+      tube(60, 2, 160, 2, 44, 42);
+      blob(42, 2, 50, 54, 0.1);
+      // 네 손가락: 접시 뒤로 감아 쥠
+      [[-44, 13.5], [-19, 14.5], [6, 14], [30, 12.5]].forEach(([y, r], i) => { shade(true, 7, 4, 0.3); tube(56, y * 0.9, -40 + i * 4, y, r + 1.5, r); });
+      shade(false);
     } else {
-      P('M78 -28 C 60 -52 20 -58 -6 -54 L -50 -50 C -66 -48 -68 -26 -52 -24 L -6 -24 C 18 -24 40 -10 60 0 Z', SKIN);
-      P('M-46 -46 C -58 -45 -59 -30 -47 -29 L -30 -29 C -26 -36 -26 -42 -30 -47 Z', '#F8DCC8', 3);
-      P('M-4 -50 q 5 12 0 22', null, 3);
+      // 엄지: 접시 앞면을 꾹 누름 (밑에 부드러운 그림자)
+      shade(true, 12, 7, 0.32);
+      blob(56, -30, 30, 22, -0.3);
+      tube(58, -34, -50, -44, 17, 14);
+      shade(false);
+      const hl = x.createLinearGradient(-50, -56, -50, -40);
+      hl.addColorStop(0, 'rgba(255,255,255,0.0)'); hl.addColorStop(0.5, 'rgba(255,255,255,0.35)'); hl.addColorStop(1, 'rgba(255,255,255,0)');
+      x.fillStyle = hl; x.beginPath(); x.ellipse(-20, -50, 34, 4, -0.09, 0, 7); x.fill();
     }
   });
 }
@@ -270,7 +357,7 @@ export function makeHand({ unit = 0.0019, back = 0.06, front = 0.015 } = {}) {
   const geo = new THREE.PlaneGeometry((HX1 - HX0) * unit, (HY1 - HY0) * unit);
   geo.translate((HX0 + HX1) / 2 * unit, -(HY0 + HY1) / 2 * unit, 0);
   [[0, -back], [1, front]].forEach(([i, z]) => {
-    const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: handTex[i], transparent: true, alphaTest: 0.1, side: THREE.DoubleSide, toneMapped: false }));
+    const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: handTex[i], transparent: true, alphaTest: 0.02, side: THREE.DoubleSide, toneMapped: false, depthWrite: i === 0 }));
     m.position.z = z; m.renderOrder = 2; g.add(m);
   });
   return g;
