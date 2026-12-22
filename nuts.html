@@ -26,10 +26,10 @@
   </header>
   <div class="band" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
   <main class="stage" id="stage" aria-label="소반 위 부럼. 망치로 내리쳐서 깨요">
-    <div class="hint" id="hint">망치로 쾅! 갈라질 때까지</div>
+    <div class="hint" id="hint">망치로 쾅쾅! 껍질이 다 깨질 때까지</div>
     <div class="kinds" aria-hidden="true"><span data-k="walnut" data-l="호두">호두</span><span data-k="peanut" data-l="땅콩">땅콩</span><span data-k="chestnut" data-l="밤">밤</span></div>
   </main>
-  <div class="foot">정월대보름엔 부럼을 깨물어 한 해 부스럼을 막았대요</div>
+  <div class="foot">내리치는 자리마다 껍질이 와작. 정월대보름엔 부럼을 깨물어 부스럼을 막았대요</div>
 </div>
 <script src="common.js"></script>
 <script type="module">
@@ -193,37 +193,91 @@ function chestnut() {
 }
 
 const KINDS = [['walnut', walnut], ['peanut', peanut], ['chestnut', chestnut]];
+const INNER = { walnut: '#C49A62', peanut: '#EFE3C8', chestnut: '#D9B07A' };
 let kindIdx = 0, nut = null, nutDrop = null, busy = true;
 const S0 = 0.82; // 부럼 크기
+const PIECES = 30; // 껍질 조각 수
 const PROXY_GEO = new THREE.SphereGeometry(1, 16, 12);
 const PROXY_MAT = new THREE.MeshBasicMaterial({ visible: false });
 
-function newNut() {
-  const [k, make] = KINDS[kindIdx % KINDS.length];
+// ── 껍질을 조각조각 나누기: 표면을 가까운 씨앗 점끼리 묶어서 조각 메시로. 안쪽 면도 붙여 속이 빈 껍질처럼 ──
+function chunkify(geos, count, outerMat, innerMat) {
+  const P = [], N = [], C = [];
+  for (const g0 of geos) {
+    const g = g0.index ? g0.toNonIndexed() : g0;
+    const p = g.attributes.position, nn = g.attributes.normal, c = g.attributes.color;
+    for (let i = 0; i < p.count; i++) {
+      P.push(p.getX(i), p.getY(i), p.getZ(i)); N.push(nn.getX(i), nn.getY(i), nn.getZ(i));
+      if (c) C.push(c.getX(i), c.getY(i), c.getZ(i)); else C.push(1, 1, 1);
+    }
+  }
+  const box = new THREE.Box3().setFromArray(P), ctr = box.getCenter(new THREE.Vector3()), half = box.getSize(new THREE.Vector3()).multiplyScalar(0.5);
+  // 씨앗: 구 위에 고르게 + 살짝 흔들기 (조각 모양이 제각각)
+  const seeds = [];
+  for (let i = 0; i < count; i++) {
+    const y = 1 - (i + 0.5) / count * 2, r = Math.sqrt(1 - y * y), a = i * 2.39996;
+    seeds.push(new THREE.Vector3(Math.cos(a) * r + rnd(-0.15, 0.15), y + rnd(-0.15, 0.15), Math.sin(a) * r + rnd(-0.15, 0.15)).normalize());
+  }
+  const buckets = seeds.map(() => []), d = new THREE.Vector3();
+  for (let t = 0; t < P.length; t += 9) {
+    d.set((P[t] + P[t + 3] + P[t + 6]) / 3 - ctr.x, (P[t + 1] + P[t + 4] + P[t + 7]) / 3 - ctr.y, (P[t + 2] + P[t + 5] + P[t + 8]) / 3 - ctr.z);
+    d.set(d.x / half.x, d.y / half.y, d.z / half.z).normalize();
+    let best = 0, bd = -2;
+    for (let k = 0; k < seeds.length; k++) { const v = seeds[k].dot(d); if (v > bd) { bd = v; best = k; } }
+    buckets[best].push(t);
+  }
+  const out = [];
+  for (const list of buckets) {
+    if (!list.length) continue;
+    const n = list.length * 9, po = new Float32Array(n), pi = new Float32Array(n), no = new Float32Array(n), co = new Float32Array(n);
+    const cc = new THREE.Vector3();
+    list.forEach((t, j) => { for (let q = 0; q < 9; q++) { po[j * 9 + q] = P[t + q]; no[j * 9 + q] = N[t + q]; co[j * 9 + q] = C[t + q]; } });
+    for (let q = 0; q < n; q += 3) cc.x += po[q], cc.y += po[q + 1], cc.z += po[q + 2];
+    cc.divideScalar(n / 3);
+    for (let q = 0; q < n; q += 3) {
+      // 안쪽 면: 가운데 쪽으로 조금 들어간 자리
+      pi[q] = ctr.x + (po[q] - ctr.x) * 0.9 - cc.x; pi[q + 1] = ctr.y + (po[q + 1] - ctr.y) * 0.9 - cc.y; pi[q + 2] = ctr.z + (po[q + 2] - ctr.z) * 0.9 - cc.z;
+      po[q] -= cc.x; po[q + 1] -= cc.y; po[q + 2] -= cc.z;
+    }
+    const go = new THREE.BufferGeometry();
+    go.setAttribute('position', new THREE.BufferAttribute(po, 3)); go.setAttribute('normal', new THREE.BufferAttribute(no, 3)); go.setAttribute('color', new THREE.BufferAttribute(co, 3));
+    const gi = new THREE.BufferGeometry();
+    gi.setAttribute('position', new THREE.BufferAttribute(pi, 3)); gi.setAttribute('normal', new THREE.BufferAttribute(no.slice(), 3));
+    const m = new THREE.Mesh(go, outerMat), inner = new THREE.Mesh(gi, innerMat);
+    m.add(inner); m.position.copy(cc); m.userData.c = cc.clone();
+    m.castShadow = true; m.receiveShadow = true; inner.receiveShadow = true;
+    out.push(m);
+  }
+  return { chunks: out, center: ctr };
+}
+
+function buildNut(idx) {
+  const [k, make] = KINDS[idx % KINDS.length];
   const n = make();
+  const outerMat = n.halves[0].material.clone(); outerMat.side = THREE.FrontSide;
+  const innerMat = new THREE.MeshStandardMaterial({ color: INNER[k], roughness: 0.85, side: THREE.BackSide });
+  const { chunks, center } = chunkify(n.halves.map((m) => m.geometry), PIECES, outerMat, innerMat);
+  n.halves.forEach((m) => m.traverse((o) => { if (o.geometry) o.geometry.dispose(); }));
+  n.kernels.forEach((m) => m.geometry.dispose());
   const g = new THREE.Group();
-  n.kernels.forEach((m) => g.add(m));
-  n.halves.forEach((m) => g.add(m));
+  chunks.forEach((c) => g.add(c));
   // 망치 조준용 보이지 않는 간단한 껍데기 (복잡한 껍질을 매번 검사하면 느려요)
-  const box = new THREE.Box3().setFromObject(g), sz = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
+  const box = new THREE.Box3().setFromObject(g), sz = box.getSize(new THREE.Vector3());
   const proxy = new THREE.Mesh(PROXY_GEO, PROXY_MAT);
-  proxy.scale.set(sz.x / 2, sz.y / 2, sz.z / 2); proxy.position.copy(c);
+  proxy.scale.set(sz.x / 2, sz.y / 2, sz.z / 2); proxy.position.copy(box.getCenter(new THREE.Vector3()));
   g.add(proxy);
   g.scale.setScalar(S0);
-  g.rotation.y = rnd(-0.25, 0.25);
-  st.scene.add(g);
-  nut = { ...n, k, g, proxy, restY: n.rest * S0, squash: 0, hits: 0 };
-  nutDrop = dropper(g, nut.restY, 3.2);
-  document.querySelectorAll('.kinds span').forEach((s) => {
-    const on = s.dataset.k === k;
-    s.classList.toggle('on', on);
-    s.innerHTML = s.dataset.l + (on ? `<i>${'●'.repeat(nut.hp)}</i>` : '');
-  });
-  busy = false;
+  return { k, g, proxy, chunks, center, total: chunks.length, rest: n.rest, top: n.top };
 }
-function updateHp() {
-  const s = document.querySelector(`.kinds span[data-k="${nut.k}"] i`);
-  if (s) s.textContent = '●'.repeat(Math.max(0, nut.hp - nut.hits)) + '○'.repeat(Math.min(nut.hp, nut.hits));
+
+function newNut() {
+  const n = buildNut(kindIdx);
+  n.g.rotation.y = rnd(-0.25, 0.25);
+  st.scene.add(n.g);
+  nut = { ...n, restY: n.rest * S0, squash: 0 };
+  nutDrop = dropper(n.g, nut.restY, 3.2);
+  document.querySelectorAll('.kinds span').forEach((s) => s.classList.toggle('on', s.dataset.k === n.k));
+  busy = false;
 }
 
 st.onFrame((dt) => {
@@ -294,12 +348,9 @@ function impact(h) {
   S.noise(.14, 280, 'lowpass', 1.3); S.noise(.04, 1800, 'bandpass', .6);
   S.vib(30);
   if (!h || !nut || busy) return;
-  nut.hits++;
   nut.squash = 1;
   crumbs(h.point, 6, nut.k);
-  updateHp();
-  if (nut.hits >= nut.hp) crack(h.point);
-  else S.ping(220, 0, .06, 'square', .05);
+  breakAt(h.point);
 }
 
 function crumbs(at, n, kind) {
@@ -308,53 +359,49 @@ function crumbs(at, n, kind) {
     const m = new THREE.Mesh(new THREE.BoxGeometry(rnd(0.03, 0.07), rnd(0.02, 0.05), rnd(0.03, 0.07)), mat);
     m.position.copy(at); m.castShadow = true; st.scene.add(m);
     const a = rnd(0, 6.28), sp = rnd(0.6, 2);
-    st.bodies.push(body(m, new THREE.Vector3(Math.cos(a) * sp, rnd(1.2, 3), Math.sin(a) * sp), new THREE.Vector3(rnd(-15, 15), rnd(-15, 15), rnd(-15, 15)), { r: 0.02, life: rnd(0.8, 1.4), fadeMats: [mat] }));
+    st.bodies.push(body(m, new THREE.Vector3(Math.cos(a) * sp, rnd(1.2, 3), Math.sin(a) * sp), new THREE.Vector3(rnd(-15, 15), rnd(-15, 15), rnd(-15, 15)), { life: rnd(0.8, 1.4), fadeMats: [mat] }));
   }
 }
 
-function crack(at) {
-  busy = true;
-  const n = nut; nut = null; nutDrop = null;
-  n.g.updateMatrixWorld(true);
-  n.g.scale.setScalar(S0);
-  n.g.updateMatrixWorld(true);
+// 조각마다 재질을 따로 복사해야 각자 사라질 수 있음
+const own = (obj) => { const mats = []; obj.traverse((m) => { if (m.material) { m.material = m.material.clone(); mats.push(m.material); } }); return mats; };
+const cw = new THREE.Vector3();
+function fling(n, c, power) {
+  st.scene.attach(c);
+  cw.copy(n.center); n.g.localToWorld(cw);
+  const out = c.position.clone().sub(cw); out.y = Math.max(0, out.y); out.normalize();
+  const sp = rnd(0.5, 1.1) * power;
+  st.bodies.push(body(c,
+    new THREE.Vector3(out.x * sp, rnd(1.2, 2.2) * power, out.z * sp + 0.2),
+    new THREE.Vector3(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).normalize().multiplyScalar(rnd(4, 9)),
+    { bounce: 0.3, life: rnd(1.6, 2.3), fadeMats: own(c), flat: true }));
+}
+
+// 누른 자리 가까운 조각부터 떨어져 나감. 거의 다 떨어지면 남은 것도 와르르
+function breakAt(point) {
+  const n = nut;
+  n.g.scale.setScalar(S0); n.g.updateMatrixWorld(true);
+  const local = n.g.worldToLocal(point.clone());
+  const live = n.chunks.filter((c) => c.parent === n.g).sort((a, b) => a.userData.c.distanceToSquared(local) - b.userData.c.distanceToSquared(local));
+  const k = Math.min(live.length, 2 + Math.floor(Math.random() * 3));
+  live.slice(0, k).forEach((c) => fling(n, c, 1));
+  const left = live.length - k;
+  S.noise(.05, 3000, 'bandpass', .9); S.ping(rnd(900, 1400), 0, .07, 'square', .08);
+  if (left > Math.max(3, n.total * 0.15)) return;
+  // 마지막: 남은 껍질이 다 부서짐
+  busy = true; nut = null; nutDrop = null;
+  live.slice(k).forEach((c) => fling(n, c, 1.2));
   S.noise(.08, 3400, 'bandpass', 1.3); S.noise(.22, 600, 'lowpass', .9, .02); S.ping(1250, 0, .09, 'square', .12);
   S.vib([20, 30, 60]);
   st.shake(0.09);
-  crumbs(at, 14, n.k);
-  // 조각마다 재질을 따로 복사해야 각자 사라질 수 있음
-  const own = (obj) => { const mats = []; obj.traverse((m) => { if (m.material) { m.material = m.material.clone(); mats.push(m.material); } }); return mats; };
-  const V = (x, y, z) => new THREE.Vector3(x, y, z);
-  const LIFE = 2.6;
-  if (n.split === 'tb') {
-    // 땅콩: 위 껍질은 뒤로 젖혀지며 날아가고, 아래 껍질은 알을 품은 채 남음
-    const [topH, botH] = n.halves;
-    st.scene.attach(topH); st.scene.attach(botH);
-    st.bodies.push(body(topH, V(rnd(-0.3, 0.3), rnd(2.6, 3.2), -rnd(1.0, 1.4)), V(-rnd(6, 8), rnd(-1, 1), rnd(-0.5, 0.5)), { bounce: 0.3, life: LIFE, fadeMats: own(topH) }));
-    st.bodies.push(body(botH, V(0, 0.5, 0), V(0, 0, 0), { bounce: 0.2, life: LIFE, fadeMats: own(botH) }));
-    n.kernels.forEach((k, i) => {
-      st.scene.attach(k);
-      st.bodies.push(body(k, V((i ? 1 : -1) * rnd(0.2, 0.5), rnd(1.6, 2.2), rnd(0.2, 0.5)), V(rnd(-3, 3), rnd(-3, 3), rnd(-3, 3)), { bounce: 0.35, life: LIFE + 0.2, fadeMats: own(k) }));
-    });
-  } else {
-    n.halves.forEach((m, i) => {
-      st.scene.attach(m);
-      const s = i === 0 ? -1 : 1;
-      st.bodies.push(body(m, V(s * rnd(0.55, 0.9), rnd(2.0, 2.6), rnd(-0.2, 0.3)), V(rnd(-2, 2), rnd(-3, 3), -s * rnd(5, 8)), { bounce: 0.35, life: LIFE, fadeMats: own(m) }));
-    });
-    n.kernels.forEach((k) => {
-      st.scene.attach(k);
-      st.bodies.push(body(k, V(rnd(-0.4, 0.4), rnd(2.2, 2.8), rnd(0.2, 0.5)), V(rnd(-4, 4), rnd(-4, 4), rnd(-4, 4)), { bounce: 0.4, life: LIFE + 0.2, fadeMats: own(k) }));
-    });
-  }
-  n.g.remove(n.proxy);
+  crumbs(point, 12, n.k);
   st.scene.remove(n.g);
-  const sp = st.toScreen(at);
+  const sp = st.toScreen(point);
   S.shout(host, sp.x, sp.y - 50, S.pick(SHOUTS));
   S.aek();
   count++; localStorage.setItem('sseok.nuts', count); cntEl.textContent = S.pad(count);
   document.getElementById('hint').style.opacity = 0;
-  setTimeout(() => { kindIdx++; newNut(); }, 2400);
+  setTimeout(() => { kindIdx++; newNut(); }, 1500);
 }
 
 // ── 입력: 마우스는 망치가 따라다니고, 손가락은 누른 곳에 망치가 나타나 내려침 ──
@@ -386,20 +433,22 @@ host.addEventListener('keydown', (ev) => {
 // 세 가지 부럼의 그림 방식을 미리 준비해 둠 (처음 나올 때 멈칫하지 않게)
 {
   const warm = new THREE.Group();
-  KINDS.forEach(([, make]) => { const n = make(); [...n.halves, ...n.kernels].forEach((m) => warm.add(m)); });
+  KINDS.forEach((_, i) => warm.add(buildNut(i).g));
   warm.position.y = -50; st.scene.add(warm);
   try { st.renderer.compile(st.scene, st.camera); } catch (e) {}
   st.scene.remove(warm);
-  warm.traverse((m) => { if (m.geometry) m.geometry.dispose(); });
+  warm.traverse((m) => { if (m.geometry && m.geometry !== PROXY_GEO) m.geometry.dispose(); });
 }
 newNut();
 if (STILL) { aimTo.set(0.1, nut.top * S0 * 0.75, 0.25); aim.copy(aimTo); hammer.visible = true; }
-// 화면 확인용: ?testhit&k=1 이면 (k번째 부럼을) 바로 깨고 조각을 멈춰 둠
+// 화면 확인용: ?testhit&k=1 이면 (k번째 부럼을) 두 번 내리치고 조각을 멈춰 둠
 const qs = new URLSearchParams(location.search);
 if (qs.has('testhit')) {
   setTimeout(() => {
     if (qs.has('k')) { st.scene.remove(nut.g); kindIdx = +qs.get('k'); newNut(); }
-    nut.hits = nut.hp - 1; impact({ point: new THREE.Vector3(0, nut.top * S0 * 0.8, 0.3) });
+    const y = nut.top * S0 * 0.75;
+    impact({ point: new THREE.Vector3(0.1, y, 0.35) });
+    impact({ point: new THREE.Vector3(-0.3, y * 0.8, 0.3) });
     setTimeout(() => st.bodies.forEach((b) => { b.life = 999; }), 100);
   }, 300);
 }

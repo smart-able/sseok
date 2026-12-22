@@ -102,7 +102,7 @@
 
 <script src="common.js"></script>
 <script type="module">
-import { THREE, createStage, makeArm, gripFrame, toFrame, makeGate, rnd } from './scene3d.js';
+import { THREE, createStage, makeHand, aimHand, makeGate, rnd } from './scene3d.js';
 
 const $ = (id) => document.getElementById(id);
 const app = $('app'), video = $('cam'), view = $('view');
@@ -121,7 +121,7 @@ try {
 }
 const PLANE = -3, G = 9.8;
 st.key.position.set(-2, 4, 2); st.key.target.position.set(0, 0, -2); st.scene.add(st.key.target);
-st.scene.environmentIntensity = 0.5;
+st.scene.environmentIntensity = 0.32;
 
 // ── 카메라가 없을 때 뒤에 보이는 대문 ──
 const gate = makeGate();
@@ -133,7 +133,7 @@ st.scene.add(backdrop);
 
 // ── 손에 든 사발 + 담긴 것 (소금 / 팥 / 팥죽) ──
 const holder = new THREE.Group(); st.scene.add(holder);
-const HOLD = V(0.08, -0.36, -0.98), TILT = 0.6;
+const HOLD = V(0.06, -0.36, -0.98), TILT = 0.6;
 const bowlPts = [[0, 0], [0.05, 0], [0.052, 0.008], [0.085, 0.035], [0.105, 0.066], [0.112, 0.082], [0.106, 0.085], [0.099, 0.072], [0.08, 0.045], [0.045, 0.022], [0, 0.02]]
   .map(([r, y]) => new THREE.Vector2(r, y));
 const bowl = new THREE.Mesh(new THREE.LatheGeometry(bowlPts, 48), new THREE.MeshStandardMaterial({ color: '#F4F0E6', roughness: 0.3, side: THREE.DoubleSide }));
@@ -154,7 +154,7 @@ const beanGeo = (() => {
 })();
 const beanMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3 });
 const saltMat = new THREE.MeshStandardMaterial({ color: '#FFFFFF', roughness: 0.35, emissive: '#9A9A9A', emissiveIntensity: 0.35 });
-const jukMat = new THREE.MeshStandardMaterial({ color: '#5A0F14', roughness: 0.16 });
+const jukMat = new THREE.MeshStandardMaterial({ color: '#3E0C0F', roughness: 0.45 });
 const ricecake = new THREE.MeshStandardMaterial({ color: '#F3EAD8', roughness: 0.45 });
 
 const fills = {};
@@ -190,9 +190,9 @@ setWeapon('salt');
 
 // 오른손이 사발 오른쪽 가장자리를 쥠
 {
-  const f = gripFrame(V(0.108, 0.08, 0.01), V(1, 0, 0.1), V(0, 1, 0));
-  f.add(makeArm({ dir: toFrame(f, V(0.5, -0.5, 0.75)), thick: 0.012, size: 0.78 }));
-  holder.add(f);
+  const h = makeHand({ unit: 0.00125, back: 0.095, front: 0.014 });
+  aimHand(h, V(0.108, 0.08, 0.01), V(1, 0, 0.12), V(0, 1, 0));
+  holder.add(h);
 }
 
 // ── 들고 있기 / 휙 뿌리기 ──
@@ -228,18 +228,18 @@ const dummy = new THREE.Object3D(), qa = new THREE.Quaternion(), ax = V(0, 0, 0)
 
 function spawn(c, power) {
   const mouth = holder.localToWorld(V(0, 0.09, 0));
-  const n = weapon === 'salt' ? Math.round(30 + 45 * power) : weapon === 'bean' ? Math.round(10 + 12 * power) : Math.round(6 + 6 * power);
-  const spread = weapon === 'salt' ? 0.5 : weapon === 'bean' ? 0.38 : 0.3;
+  const n = weapon === 'salt' ? Math.round(30 + 45 * power) : weapon === 'bean' ? Math.round(10 + 12 * power) : Math.round(9 + 7 * power);
+  const spread = weapon === 'salt' ? 0.5 : weapon === 'bean' ? 0.38 : 0.36;
   for (let i = 0; i < n; i++) {
     const kind = weapon === 'juk' ? 'drop' : weapon;
-    const big = weapon === 'juk' && i === 0;
+    const big = false;
     const T = big ? c.clone() : c.clone().add(V(rnd(-1, 1) * spread, rnd(-1, 1) * spread * 0.8, 0));
     const p = mouth.clone().add(V(rnd(-0.03, 0.03), rnd(-0.01, 0.02), rnd(-0.03, 0.03)));
     const tt = rnd(0.3, 0.42);
     const v = T.clone().sub(p).divideScalar(tt); v.y += 0.5 * G * tt;
     parts.push({
       kind, big, p, v, T, mode: 'fly', power,
-      s: kind === 'salt' ? rnd(0.012, 0.022) : kind === 'bean' ? rnd(0.026, 0.034) : big ? 0.075 : rnd(0.025, 0.045),
+      s: kind === 'salt' ? rnd(0.012, 0.022) : kind === 'bean' ? rnd(0.026, 0.034) : rnd(0.018, 0.042),
       q: new THREE.Quaternion().setFromEuler(new THREE.Euler(rnd(0, 6), rnd(0, 6), rnd(0, 6))),
       w: V(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).normalize().multiplyScalar(rnd(6, 16)),
     });
@@ -257,16 +257,17 @@ function land(o) {
     S.noise(.03, 2600, 'bandpass', .5);
   } else {
     o.mode = 'dead';
-    splat(o.p, o.big ? 0.2 + 0.14 * o.power : o.s * 1.2, o.big);
+    splat(o.p, o.s * rnd(1.7, 2.5));
   }
 }
 
-// ── 팥죽 철퍽: 동글동글 울퉁불퉁한 덩어리 + 새알심 + 흘러내림 ──
+// ── 팥죽 철퍽: 크고 작은 덩어리가 여기저기 붙고, 큰 덩어리는 아래로 주르륵 ──
 const splats = [], drips = [];
 let layer = 0;
-function blobShape(r) {
-  const k = 14, pts = [];
-  for (let i = 0; i < k; i++) { const a = i / k * Math.PI * 2; const rr = r * rnd(0.65, 1.15); pts.push([Math.cos(a) * rr, Math.sin(a) * rr]); }
+const jukMat2 = new THREE.MeshStandardMaterial({ color: '#4C1215', roughness: 0.48 });
+function blobShape(r, k = 12) {
+  const pts = [];
+  for (let i = 0; i < k; i++) { const a = i / k * Math.PI * 2; const rr = r * rnd(0.78, 1.12); pts.push([Math.cos(a) * rr, Math.sin(a) * rr]); }
   const s = new THREE.Shape();
   for (let i = 0; i <= k; i++) {
     const p = pts[i % k], q = pts[(i + 1) % k], mx = (p[0] + q[0]) / 2, my = (p[1] + q[1]) / 2;
@@ -274,31 +275,51 @@ function blobShape(r) {
   }
   return s;
 }
-function splat(at, r, big) {
-  const g = new THREE.ExtrudeGeometry(blobShape(r), { depth: r * 0.06, bevelEnabled: true, bevelThickness: r * 0.1, bevelSize: r * 0.08, bevelSegments: 3, curveSegments: 4 });
-  const m = new THREE.Mesh(g, jukMat);
+const lump = (shape, r) => new THREE.ExtrudeGeometry(shape, { depth: r * 0.05, bevelEnabled: true, bevelThickness: r * 0.22, bevelSize: r * 0.12, bevelSegments: 3, curveSegments: 4 });
+function addLump(x, y, r, mat) {
   layer = (layer + 1) % 400;
-  m.position.set(at.x, at.y, PLANE + 0.004 + layer * 0.00005);
+  const m = new THREE.Mesh(lump(blobShape(r), r), mat);
+  m.position.set(x, y, PLANE + 0.004 + layer * 0.00005);
   m.rotation.z = rnd(0, 6.28);
   st.scene.add(m); splats.push(m);
-  if (big) {
-    for (let i = 0; i < 3; i++) {
-      const b = new THREE.Mesh(new THREE.SphereGeometry(rnd(0.025, 0.035), 14, 10), ricecake);
-      b.position.set(rnd(-r, r) * 0.5, rnd(-r, r) * 0.45, r * 0.12); m.add(b);
-    }
-    for (let i = 0; i < 3; i++) {
-      const w = rnd(0.012, 0.022);
-      const d = new THREE.Group();
-      const stem = new THREE.Mesh(new THREE.CylinderGeometry(w, w * 0.8, 1, 10).translate(0, -0.5, 0), jukMat);
-      const bead = new THREE.Mesh(new THREE.SphereGeometry(w * 1.25, 10, 8), jukMat);
-      d.add(stem, bead);
-      d.position.set(at.x + rnd(-r, r) * 0.6, at.y - r * rnd(0.3, 0.6), m.position.z + 0.01);
-      st.scene.add(d);
-      drips.push({ d, stem, bead, len: 0.001, max: rnd(0.12, 0.42) });
-    }
-    S.noise(.3, 450, 'lowpass', 1.1);
+  return m;
+}
+function splat(at, r) {
+  const mat = Math.random() < 0.5 ? jukMat : jukMat2;
+  const m = addLump(at.x, at.y, r, mat);
+  // 둘레에 튄 작은 방울
+  for (let i = 0, k = 2 + Math.floor(Math.random() * 3); i < k; i++) {
+    const a = rnd(0, 6.28), d = r * rnd(1.3, 1.9);
+    addLump(at.x + Math.cos(a) * d, at.y + Math.sin(a) * d, r * rnd(0.12, 0.28), mat);
   }
-  while (splats.length > 80) { const o = splats.shift(); st.scene.remove(o); o.geometry.dispose(); }
+  // 가끔 새알심
+  if (r > 0.05 && Math.random() < 0.35) {
+    const b = new THREE.Mesh(new THREE.SphereGeometry(r * 0.32, 14, 10), ricecake);
+    b.position.set(rnd(-0.3, 0.3) * r, rnd(-0.3, 0.3) * r, r * 0.25); m.add(b);
+  }
+  // 큰 덩어리는 아래로 흘러내림
+  if (r > 0.05 && Math.random() < 0.55) {
+    for (let i = 0, k = r > 0.085 && Math.random() < 0.4 ? 2 : 1; i < k; i++) {
+      const w = r * rnd(0.16, 0.26);
+      const mesh = new THREE.Mesh(new THREE.BufferGeometry(), mat);
+      mesh.userData.drip = true;
+      mesh.position.set(at.x + rnd(-0.45, 0.45) * r, at.y - r * 0.45, m.position.z - 0.0008);
+      st.scene.add(mesh);
+      drips.push({ mesh, w, top: r * 0.4, len: 0, built: -1, max: rnd(0.05, 0.17) * (r / 0.06), v: rnd(0.08, 0.16) });
+    }
+  }
+  while (splats.length > 240) { const o = splats.shift(); st.scene.remove(o); o.geometry.dispose(); }
+}
+// 흘러내린 줄기: 위는 덩어리 속에 숨고, 아래 끝은 동그랗게 맺힘
+function dripGeometry(w, top, L) {
+  const b = w * 1.3, s = new THREE.Shape();
+  s.moveTo(-w, top);
+  s.quadraticCurveTo(-w * 0.72, -L * 0.5, -w * 0.82, -L + b * 0.6);
+  s.bezierCurveTo(-b * 1.1, -L + b * 0.1, -b * 0.85, -L - b * 1.1, 0, -L - b * 1.1);
+  s.bezierCurveTo(b * 0.85, -L - b * 1.1, b * 1.1, -L + b * 0.1, w * 0.82, -L + b * 0.6);
+  s.quadraticCurveTo(w * 0.72, -L * 0.5, w, top);
+  s.lineTo(-w, top);
+  return new THREE.ExtrudeGeometry(s, { depth: w * 0.2, bevelEnabled: true, bevelThickness: w * 0.7, bevelSize: w * 0.45, bevelSegments: 3, curveSegments: 6 });
 }
 
 st.onFrame((dt) => {
@@ -323,8 +344,10 @@ st.onFrame((dt) => {
   for (const k in IM) { IM[k].count = idx[k]; IM[k].instanceMatrix.needsUpdate = true; }
   for (let i = drips.length - 1; i >= 0; i--) {
     const d = drips[i];
-    d.len += (0.09 * (1 - d.len / d.max) + 0.01) * dt;
-    d.stem.scale.y = d.len; d.bead.position.y = -d.len;
+    d.len = Math.min(d.max, d.len + (d.v * (1 - d.len / d.max) + 0.006) * dt);
+    if (d.len - d.built > 0.004 || d.len >= d.max) {
+      d.mesh.geometry.dispose(); d.mesh.geometry = dripGeometry(d.w, d.top, d.len); d.built = d.len;
+    }
     if (d.len >= d.max) drips.splice(i, 1);
   }
 });
@@ -334,7 +357,7 @@ const SHOUTS = ['썩 물렀거라!', '훠이 훠이!', '냉큼 꺼져라!', '썩
 const SOUND = {
   salt: () => S.noise(.35, 5200, 'highpass', .35, .12),
   bean: () => { for (let i = 0; i < 7; i++) S.noise(.03, 2600, 'bandpass', .9, .3 + i * .03 + Math.random() * .02); },
-  juk: () => S.noise(.2, 700, 'bandpass', .3, .1),
+  juk: () => { for (let i = 0; i < 4; i++) S.noise(.12, 420, 'lowpass', .7, .3 + i * .05 + Math.random() * .03); },
 };
 const planeZ = new THREE.Plane(V(0, 0, 1), -PLANE);
 function burst(power, ev) {
@@ -406,15 +429,18 @@ app.addEventListener('pointerdown', (e) => {
 });
 
 document.querySelectorAll('.tool').forEach((b) => b.addEventListener('click', () => {
+  if (b.dataset.w !== weapon) wipe(); // 다른 걸로 바꾸면 전에 뿌린 건 싹 치움
   setWeapon(b.dataset.w);
   document.querySelectorAll('.tool').forEach((o) => o.setAttribute('aria-pressed', String(o === b)));
 }));
 
-$('wipe').addEventListener('click', () => {
+function wipe() {
   parts = parts.filter((o) => o.mode === 'fly');
   splats.forEach((m) => { st.scene.remove(m); m.geometry.dispose(); }); splats.length = 0;
-  drips.forEach((d) => st.scene.remove(d.d)); drips.length = 0;
-});
+  st.scene.children.filter((m) => m.isMesh && m.userData.drip).forEach((m) => { st.scene.remove(m); m.geometry.dispose(); });
+  drips.length = 0;
+}
+$('wipe').addEventListener('click', wipe);
 
 // ── 찰칵: 카메라 화면 + 뿌린 것을 한 장으로 ──
 $('snap').addEventListener('click', () => {
@@ -457,6 +483,7 @@ if (qs.has('testhit')) {
   setTimeout(() => {
     [V(-0.3, 0.3, PLANE), V(0.25, 0.05, PLANE), V(0, -0.4, PLANE)].forEach((c) => spawn(c, 0.8));
     parts.forEach((o) => { o.p.copy(o.T); land(o); if (o.mode === 'fall') o.mode = 'dead'; });
+    drips.forEach((d) => { d.len = d.max * 0.999; });
   }, 300);
 }
 </script>

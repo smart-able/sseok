@@ -59,7 +59,7 @@ export function createStage(host, opts = {}) {
   scene.add(back);
   const set = opts.set || 'table';
   if (set === 'table') scene.add(makeSoban());
-  const world = { rim: set === 'table', wallZ: opts.wallZ ?? null };
+  const world = { rim: set === 'table', wallZ: opts.wallZ ?? null, floor: opts.floor === undefined ? 0 : opts.floor };
 
   const camera = new THREE.PerspectiveCamera(opts.fov || 30, 1, 0.1, 100);
   const look = opts.look || new THREE.Vector3(0, 0.2, 0);
@@ -123,7 +123,7 @@ export function createStage(host, opts = {}) {
   }
   requestAnimationFrame(loop);
 
-  return { renderer, scene, camera, key, canvas: cv, ray, toScreen, shake, bodies, onFrame: (f) => frames.push(f) };
+  return { renderer, scene, camera, key, world, canvas: cv, ray, toScreen, shake, bodies, onFrame: (f) => frames.push(f) };
 }
 
 // ── 단순한 물리: 중력, 상판에 튕김, 테두리에 막힘, 시간이 지나면 사라짐 ──
@@ -168,8 +168,8 @@ function stepBodies(list, dt, scene, world) {
       if (r > maxR) { maxR = r; rx = wx; rz = wz; }
     }
     // 상판
-    if (minY < 0) {
-      p.y -= minY;
+    if (world.floor != null && minY < world.floor) {
+      p.y -= minY - world.floor;
       if (b.v.y < 0) { if (b.v.y < -1) b.w.multiplyScalar(0.75); b.v.y *= -b.bounce; }
       const f = Math.exp(-6 * dt);
       b.v.x *= f; b.v.z *= f; b.w.multiplyScalar(Math.exp(-3.5 * dt));
@@ -235,67 +235,54 @@ export function canvasTexture(w, h, draw, repeat) {
   return t;
 }
 
-// ── 1인칭 팔: 색동 소매 + 손. 물건 가장자리를 엄지(위)와 네 손가락(아래)으로 쥠 ──
-// 손 기준: X = 가장자리에서 바깥쪽, Y = 엄지 쪽(물건 앞면), Z = 가장자리 방향. 가장자리 두께 thick
-const UPV = new THREE.Vector3(0, 1, 0);
-const SAEKDONG = ['#C8102E', '#F2C230', '#2E8B57', '#1D4E89', '#E8738F', '#F5EEDC', '#7A3C9A'];
-let sleeveTex = null;
-export function makeArm({ dir = new THREE.Vector3(0.6, -0.4, 0.7), thick = 0.02, size = 1 } = {}) {
-  const g = new THREE.Group();
-  const skin = new THREE.MeshStandardMaterial({ color: '#EDBB94', roughness: 0.6 });
-  if (!sleeveTex) sleeveTex = canvasTexture(64, 256, (x, w, h) => {
-    const n = 14;
-    for (let i = 0; i < n; i++) { x.fillStyle = SAEKDONG[i % SAEKDONG.length]; x.fillRect(0, i * h / n, w, h / n + 1); }
+// ── 1인칭 손 (그림): 굵은 선으로 그린 손을 3D 판 두 장으로 ──
+// 엄지 판은 물건 앞에, 손가락·손등·색동 소매 판은 물건 뒤에 둬서 가장자리를 쥔 것처럼 보임
+// 손 기준(그림 단위): 원점 = 쥐는 가장자리, +x = 물건 바깥쪽(팔이 뻗는 쪽). 손 길이 약 100
+// 손을 붙일 때: 손 묶음의 X = 바깥 방향, Z = 물건 앞면(나를 보는 쪽)
+const SKIN = '#F2C29C', SKIN2 = '#E5AA80', INK = '#1A1A1A';
+const STRIPES = ['#C8102E', '#F2C230', '#2E8B57', '#1D4E89', '#E8738F', '#F5EEDC'];
+const HX0 = -75, HX1 = 445, HY0 = -78, HY1 = 78, HPX = 3;
+function handTexture(front) {
+  return canvasTexture((HX1 - HX0) * HPX, (HY1 - HY0) * HPX, (x) => {
+    x.setTransform(HPX, 0, 0, HPX, -HX0 * HPX, -HY0 * HPX);
+    x.lineJoin = 'round'; x.lineCap = 'round'; x.strokeStyle = INK;
+    const P = (d, fill, lw = 5) => { const p = new Path2D(d); if (fill) { x.fillStyle = fill; x.fill(p); } if (lw) { x.lineWidth = lw; x.stroke(p); } };
+    if (!front) {
+      for (let i = 0; i < 12; i++) { x.fillStyle = STRIPES[i % STRIPES.length]; x.fillRect(158 + i * 22, -60, 23, 120); }
+      x.lineWidth = 5; x.strokeRect(158, -60, 280, 120);
+      x.fillStyle = '#F5EEDC'; x.fillRect(140, -52, 26, 104); x.strokeRect(140, -52, 26, 104);
+      P('M40 -40 C 90 -46 118 -44 142 -46 L 142 46 C 118 44 90 46 40 42 Z', SKIN);
+      for (let i = 0; i < 4; i++) { const y = -40 + i * 20.5; P(`M-34 ${y} h72 a10 10 0 0 1 0 20 h-72 a10 10 0 0 1 0 -20 Z`, SKIN2); }
+      P('M8 -38 C 30 -52 70 -50 84 -26 C 96 -4 90 30 64 44 C 40 56 14 46 8 30 Z', SKIN);
+      P('M30 16 q 14 6 26 0', null, 3);
+    } else {
+      P('M78 -28 C 60 -52 20 -58 -6 -54 L -50 -50 C -66 -48 -68 -26 -52 -24 L -6 -24 C 18 -24 40 -10 60 0 Z', SKIN);
+      P('M-46 -46 C -58 -45 -59 -30 -47 -29 L -30 -29 C -26 -36 -26 -42 -30 -47 Z', '#F8DCC8', 3);
+      P('M-4 -50 q 5 12 0 22', null, 3);
+    }
   });
-  const cloth = new THREE.MeshStandardMaterial({ map: sleeveTex, roughness: 0.75 });
-  const white = new THREE.MeshStandardMaterial({ color: '#F5EEDC', roughness: 0.8 });
-  const V = (x, y, z) => new THREE.Vector3(x, y, z);
-  const tube = (a, b, r0, r1, mat, seg = 14) => {
-    const d = b.clone().sub(a), len = d.length();
-    const m = new THREE.Mesh(new THREE.CylinderGeometry(r1, r0, len, seg), mat);
-    m.position.copy(a).addScaledVector(d, 0.5); m.quaternion.setFromUnitVectors(UPV, d.normalize());
-    g.add(m); return m;
-  };
-  const bone = (a, b, r) => {
-    const d = b.clone().sub(a), len = d.length();
-    const m = new THREE.Mesh(new THREE.CapsuleGeometry(r, len, 4, 10), skin);
-    m.position.copy(a).addScaledVector(d, 0.5); m.quaternion.setFromUnitVectors(UPV, d.normalize());
-    g.add(m); return m;
-  };
-  const t = thick / size / 2;
-  // 손바닥
-  const palm = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), skin);
-  palm.scale.set(0.03, 0.062, 0.072); palm.position.set(0.034, -0.006, 0.004); g.add(palm);
-  // 네 손가락: 가장자리 뒤로 감싸 쥠
-  for (let i = 0; i < 4; i++) {
-    const z = -0.048 + i * 0.032, ln = i === 3 ? 0.8 : i === 0 ? 0.9 : 1;
-    const a = V(0.034, -0.05, z), b = V(-0.004, -(t + 0.019), z * 1.02), c = V(-0.055 * ln, -(t + 0.018), z * 0.95);
-    bone(a, b, 0.0175); bone(b, c, 0.0165);
-  }
-  // 엄지: 앞면을 누름
-  { const a = V(0.04, 0.03, -0.05), b = V(0.0, t + 0.022, -0.04), c = V(-0.065, t + 0.02, -0.02); bone(a, b, 0.021); bone(b, c, 0.0195); }
-  // 팔목 → 팔뚝 → 색동 소매
-  const d = dir.clone().normalize(), w0 = V(0.05, -0.008, 0.004);
-  tube(w0, w0.clone().addScaledVector(d, 0.34), 0.038, 0.05, skin);
-  const s0 = w0.clone().addScaledVector(d, 0.22);
-  tube(s0, s0.clone().addScaledVector(d, 0.06), 0.072, 0.074, white);
-  tube(s0.clone().addScaledVector(d, 0.055), s0.clone().addScaledVector(d, 0.9), 0.08, 0.1, cloth, 20);
-  g.traverse((m) => { if (m.isMesh) m.castShadow = true; });
-  g.scale.setScalar(size);
+}
+let handTex = null;
+// unit = 그림 1단위의 3D 길이, back/front = 판이 가장자리에서 뒤/앞으로 떨어진 거리
+export function makeHand({ unit = 0.0019, back = 0.06, front = 0.015 } = {}) {
+  if (!handTex) handTex = [handTexture(false), handTexture(true)];
+  const g = new THREE.Group();
+  const geo = new THREE.PlaneGeometry((HX1 - HX0) * unit, (HY1 - HY0) * unit);
+  geo.translate((HX0 + HX1) / 2 * unit, -(HY0 + HY1) / 2 * unit, 0);
+  [[0, -back], [1, front]].forEach(([i, z]) => {
+    const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: handTex[i], transparent: true, alphaTest: 0.1, side: THREE.DoubleSide, toneMapped: false }));
+    m.position.z = z; m.renderOrder = 2; g.add(m);
+  });
   return g;
 }
-// 가장자리 한 점에 손을 붙일 때 쓰는 기준틀: out = 바깥 방향, front = 엄지 쪽
-export function gripFrame(pos, out, front) {
-  const u = out.clone().normalize(), n = front.clone().normalize();
-  const z = new THREE.Vector3().crossVectors(u, n).normalize();
-  n.crossVectors(z, u).normalize();
-  const f = new THREE.Group();
-  f.position.copy(pos);
-  f.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(u, n, z));
-  return f;
+// 손 묶음 방향 맞추기: out = 바깥 방향, face = 물건 앞면 방향 (부모 좌표)
+export function aimHand(hand, pos, out, face) {
+  const X = out.clone().normalize(), Z = face.clone().normalize();
+  const Yv = new THREE.Vector3().crossVectors(Z, X).normalize();
+  X.crossVectors(Yv, Z).normalize();
+  hand.position.copy(pos);
+  hand.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(X, Yv, Z));
 }
-// 부모 좌표의 방향을 기준틀 좌표로
-export function toFrame(frame, v) { return v.clone().applyQuaternion(frame.quaternion.clone().invert()); }
 
 // ── 대문: 붉은 두 짝 문 + 단청 인방 + 기와 지붕. 바닥 가운데가 원점, 문 앞면은 z≈0.05 ──
 export function makeGate() {
