@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>썩 물렀거라 · 복조리 걸기</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@500;700;900&display=swap">
+<link rel="stylesheet" href="common.css">
+<style>
+  .backdrop { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
+  .jori { position: absolute; width: 140px; height: 180px; padding: 0; border: 0; background: none; cursor: grab; touch-action: none; filter: drop-shadow(5px 5px 0 #0B1F1B); z-index: 2; }
+  .jori:active { cursor: grabbing; }
+  .jori svg { display: block; width: 100%; height: 100%; }
+  .jori.home { transition: left .35s cubic-bezier(.3, 1.6, .5, 1), top .35s cubic-bezier(.3, 1.6, .5, 1); }
+  .jori.hung { cursor: default; transform-origin: 50% 4px; animation: swing 1.6s ease-in-out 2; }
+  @keyframes swing { 25% { transform: rotate(7deg); } 75% { transform: rotate(-7deg); } }
+  .coin { position: absolute; width: 26px; height: 26px; pointer-events: none; z-index: 3; animation: fall .55s cubic-bezier(.5, 0, 1, 1) forwards; }
+  @keyframes fall { from { transform: translateY(var(--from)) rotate(0); } to { transform: translateY(0) rotate(540deg); } }
+  .tally { position: absolute; left: 50%; transform: translateX(-50%); text-align: center; pointer-events: none; z-index: 3; }
+  .tally b { display: block; font-family: var(--display); font-weight: 900; font-size: 46px; line-height: 1; letter-spacing: -0.03em; color: var(--hwang); text-shadow: 3px 3px 0 var(--heuk); }
+  .tally span { display: inline-block; margin-top: 8px; padding: 4px 10px; background: var(--heuk); font-size: 14px; font-weight: 700; }
+  .foot { flex-shrink: 0; padding: 12px 18px calc(16px + env(safe-area-inset-bottom)); display: flex; gap: 10px; }
+  .foot a { flex: 1; display: flex; align-items: center; justify-content: center; text-decoration: none; }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <a class="back" href="index.html">← 처음</a>
+    <h1>복조리 걸기</h1>
+    <div class="count">오늘 액땜<b id="cnt">000</b></div>
+  </header>
+  <div class="band" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  <main class="stage" id="stage">
+    <svg class="backdrop" id="bd" aria-hidden="true"></svg>
+    <div class="hint" id="hint">복조리를 끌어서 대문 못에 걸어요</div>
+    <div class="tally" id="tally" hidden><b id="bokN">복 0알</b><span id="bokT"></span></div>
+    <button class="jori" id="jori" aria-label="복조리. 끌어서 대문에 걸기 (누르면 바로 걸려요)">
+      <svg viewBox="0 0 140 180" aria-hidden="true">
+        <path d="M70 4 q-14 0 -14 14 v34 M70 4 q14 0 14 14 v34" fill="none" stroke="#1A1A1A" stroke-width="9" stroke-linecap="round"/>
+        <path d="M70 4 q-14 0 -14 14 v34 M70 4 q14 0 14 14 v34" fill="none" stroke="#C99A55" stroke-width="5" stroke-linecap="round"/>
+        <path d="M56 40 h28 l6 12 h-40z" fill="#C8102E" stroke="#1A1A1A" stroke-width="3" stroke-linejoin="round"/>
+        <path d="M60 52 l-8 22 M70 52 v24 M80 52 l8 22" stroke="#1A1A1A" stroke-width="7" stroke-linecap="round"/>
+        <path d="M60 52 l-8 22" stroke="#C8102E" stroke-width="4" stroke-linecap="round"/>
+        <path d="M70 52 v24" stroke="#F2C230" stroke-width="4" stroke-linecap="round"/>
+        <path d="M80 52 l8 22" stroke="#1D4E89" stroke-width="4" stroke-linecap="round"/>
+        <g id="pile"></g>
+        <path d="M14 78 q56 -22 112 0 l-12 84 q-44 26 -88 0z" fill="#D9A95B" stroke="#1A1A1A" stroke-width="4" stroke-linejoin="round"/>
+        <g stroke="#A87A35" stroke-width="3" fill="none">
+          <path d="M24 92 l88 60 M22 112 l70 52 M30 82 l92 64 M50 76 l72 50"/>
+          <path d="M116 92 l-88 60 M118 112 l-70 52 M110 82 l-92 64 M90 76 l-72 50"/>
+        </g>
+        <path d="M14 78 q56 -22 112 0" fill="none" stroke="#1A1A1A" stroke-width="6"/>
+        <path d="M14 78 q56 -22 112 0" fill="none" stroke="#E9C07A" stroke-width="2.5"/>
+      </svg>
+    </button>
+  </main>
+  <div class="foot" id="foot" hidden>
+    <a class="btn light" href="index.html">처음으로</a>
+    <a class="btn" href="spray.html">액땜 더 하기</a>
+  </div>
+</div>
+<script src="common.js"></script>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const stage = $('stage'), jori = $('jori'), bd = $('bd');
+  const n = S.today();
+  $('cnt').textContent = S.pad(n);
+  let W, H, hook = { x: 0, y: 0 }, homePos = { x: 0, y: 0 }, hung = false;
+  const COIN = '<svg viewBox="0 0 26 26"><circle cx="13" cy="13" r="11" fill="#F2C230" stroke="#1A1A1A" stroke-width="2.5"/><rect x="9.5" y="9.5" width="7" height="7" fill="#1E4D45" stroke="#1A1A1A" stroke-width="2"/></svg>';
+
+  function drawBackdrop() {
+    bd.setAttribute('viewBox', `0 0 ${W} ${H}`);
+    const roofY = 46, lintelY = roofY + 40, cx = W / 2;
+    let band = '';
+    const cols = ['#C8102E', '#F2C230', '#1D4E89', '#F5EEDC', '#2E8B57'];
+    const seg = (W - 60) / 10;
+    for (let i = 0; i < 10; i++) band += `<rect x="${30 + i * seg}" y="${lintelY}" width="${seg + .5}" height="14" fill="${cols[i % 5]}"/>`;
+    bd.innerHTML = `
+      <path d="M8 ${roofY} h${W - 16} l-22 40 h${-(W - 60)}z" fill="#1A1A1A"/>
+      ${band}
+      <rect x="40" y="${lintelY + 14}" width="${W - 80}" height="${H}" fill="#8E1A1A" stroke="#1A1A1A" stroke-width="3"/>
+      <rect x="54" y="${lintelY + 28}" width="${(W - 116) / 2}" height="${H}" fill="#C8102E" stroke="#1A1A1A" stroke-width="3"/>
+      <rect x="${cx + 4}" y="${lintelY + 28}" width="${(W - 116) / 2}" height="${H}" fill="#C8102E" stroke="#1A1A1A" stroke-width="3"/>
+      <circle cx="${cx}" cy="${hook.y}" r="7" fill="#F2C230" stroke="#1A1A1A" stroke-width="3"/>
+      <path d="M${cx} ${hook.y} v10" stroke="#1A1A1A" stroke-width="4"/>
+      ${hung ? '' : `<circle cx="${cx}" cy="${hook.y}" r="22" fill="none" stroke="#F2C230" stroke-width="3" stroke-dasharray="5 6"/>`}`;
+  }
+
+  function layout() {
+    W = stage.clientWidth; H = stage.clientHeight;
+    hook = { x: W / 2, y: 46 + 40 + 44 };
+    homePos = { x: W / 2 - 70, y: H - 200 };
+    drawBackdrop();
+    if (hung) setPos(hook.x - 70, hook.y - 4); else setPos(homePos.x, homePos.y);
+    $('tally').style.top = (hook.y + 196) + 'px';
+  }
+  function setPos(x, y) { jori.style.left = x + 'px'; jori.style.top = y + 'px'; }
+
+  function pile(k) {
+    // 복조리 입구 위로 엽전이 쌓여 보이게 (최대 9개)
+    const spots = [[40, 72], [62, 68], [84, 68], [104, 72], [52, 62], [74, 58], [94, 62], [64, 50], [84, 50]];
+    let s = '';
+    for (let i = 0; i < Math.min(9, k); i++) {
+      const [x, y] = spots[i];
+      s += `<circle cx="${x}" cy="${y}" r="10" fill="#F2C230" stroke="#1A1A1A" stroke-width="2.5"/><rect x="${x - 3}" y="${y - 3}" width="6" height="6" fill="#1E4D45" stroke="#1A1A1A" stroke-width="1.5"/>`;
+    }
+    $('pile').innerHTML = s;
+  }
+
+  function hang(animate) {
+    hung = true;
+    S.hung(true);
+    jori.classList.remove('home');
+    setPos(hook.x - 70, hook.y - 4);
+    jori.classList.add('hung');
+    jori.setAttribute('aria-label', '대문에 걸린 복조리');
+    drawBackdrop();
+    $('hint').hidden = true;
+    if (animate) { S.noise(.08, 1200, 'bandpass', .8); S.vib(30); }
+    fill(animate);
+  }
+
+  function fill(animate) {
+    $('tally').hidden = false;
+    $('bokT').textContent = n ? '오늘 액땜 ' + n + '번만큼 담았어요' : '아직 액땜을 안 했어요. 잡귀부터 쫓고 와요';
+    const show = animate ? Math.min(n, 24) : 0;
+    let i = 0;
+    const set = (k) => { $('bokN').textContent = '복 ' + k + '알'; pile(k); };
+    if (!show) { set(n); $('foot').hidden = false; return; }
+    set(0);
+    const mouthX = hook.x, mouthY = hook.y + 60;
+    const drop = () => {
+      const c = document.createElement('div');
+      c.className = 'coin'; c.innerHTML = COIN;
+      c.style.left = (mouthX - 13 + S.rnd(-30, 30)) + 'px';
+      c.style.top = (mouthY - 13) + 'px';
+      c.style.setProperty('--from', -(mouthY + 40) + 'px');
+      stage.appendChild(c);
+      setTimeout(() => {
+        c.remove();
+        i++;
+        set(i === show ? n : Math.round(i / show * n));
+        S.ping(S.pick([1800, 2100, 2400]), 0, .18, 'triangle', .18);
+        if (i === show) { S.ping(1568, .1, .5); S.ping(2093, .2, .7); S.shout(stage, W / 2, hook.y + 150, '복 들어와라!'); $('foot').hidden = false; }
+      }, 550);
+      if (i + document.querySelectorAll('.coin').length < show) setTimeout(drop, 110);
+    };
+    drop();
+  }
+
+  // ── 끌어서 걸기 ──
+  let drag = null;
+  jori.addEventListener('pointerdown', (e) => {
+    S.audio();
+    if (hung) return;
+    jori.classList.remove('home');
+    const r = jori.getBoundingClientRect();
+    drag = { dx: e.clientX - r.left, dy: e.clientY - r.top, moved: 0, sx: e.clientX, sy: e.clientY };
+    jori.setPointerCapture(e.pointerId);
+  });
+  jori.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    const sr = stage.getBoundingClientRect();
+    drag.moved = Math.max(drag.moved, Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy));
+    setPos(e.clientX - sr.left - drag.dx, e.clientY - sr.top - drag.dy);
+  });
+  function release() {
+    if (!drag) return;
+    const tapped = drag.moved < 8;
+    drag = null;
+    const x = parseFloat(jori.style.left) + 70, y = parseFloat(jori.style.top);
+    if (tapped || Math.hypot(x - hook.x, y - hook.y) < 90) hang(true);
+    else { jori.classList.add('home'); setPos(homePos.x, homePos.y); S.toast('대문 가운데 금색 못 쪽으로 끌어 올려요'); }
+  }
+  jori.addEventListener('pointerup', release);
+  jori.addEventListener('pointercancel', release);
+  jori.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && !hung) { e.preventDefault(); S.audio(); hang(true); } });
+
+  addEventListener('resize', layout);
+  layout();
+  if (S.hung()) hang(false);
+})();
+</script>
+</body>
+</html>
