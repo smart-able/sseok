@@ -62,6 +62,9 @@
   .card .go { width: 100%; height: 56px; margin-top: 18px; border: 0; border-radius: 2px; background: var(--heuk); color: var(--hwang); font: 900 18px 'Noto Sans KR', sans-serif; box-shadow: 4px 4px 0 var(--jeok); cursor: pointer; }
   .card .alt { width: 100%; height: 44px; margin-top: 10px; border: 0; background: none; color: var(--heuk); font: 700 14px 'Noto Sans KR', sans-serif; text-decoration: underline; cursor: pointer; }
   .toast { position: absolute; left: 50%; bottom: 120px; transform: translateX(-50%); max-width: 90%; padding: 10px 14px; background: var(--heuk); color: var(--baek); font-size: 14px; font-weight: 700; z-index: 6; }
+  .chili { position: absolute; left: 50%; bottom: calc(112px + env(safe-area-inset-bottom)); transform: translateX(-50%); height: 46px; padding: 0 16px; border: 1px solid var(--heuk); border-radius: 2px; background: var(--jeok); color: #fff; font: 900 15px 'Noto Sans KR', sans-serif; letter-spacing: -0.03em; white-space: nowrap; box-shadow: 4px 4px 0 var(--hwang); cursor: pointer; z-index: 2; animation: pop .5s steps(4) both; }
+  .chili:active { transform: translate(calc(-50% + 2px), 2px); box-shadow: 2px 2px 0 var(--hwang); }
+  @keyframes pop { from { transform: translate(-50%, 16px); opacity: 0; } to { transform: translateX(-50%); opacity: 1; } }
   [hidden] { display: none !important; }
 </style>
 <script type="importmap">{ "imports": { "three": "./vendor/three.module.js" } }</script>
@@ -79,7 +82,8 @@
   </header>
   <div class="count">뿌린 횟수<b id="cnt">000</b></div>
 
-  <div class="hint" id="hint"><b>폰을 세게 흔들어요</b><span>화면을 눌러도 뿌려져요</span></div>
+  <div class="hint" id="hint"><b>폰을 세게 흔들어요</b><span>그릇을 누르면 화면 가득 뿌려져요</span></div>
+  <button class="chili" id="chili" hidden>소금그릇에 고춧가루 추가하기</button>
 
   <nav class="tools" aria-label="뿌릴 것 고르기">
     <button class="tool" data-w="salt" aria-pressed="true">
@@ -118,7 +122,7 @@ import { THREE, createStage, makeHand, placeHand, makeGate, rnd } from './scene3
 
 const $ = (id) => document.getElementById(id);
 const app = $('app'), video = $('cam'), view = $('view');
-let weapon = 'salt', stream = null, wantCam = false, started = false;
+let weapon = 'salt', stream = null, wantCam = false, started = false, saltN = 0, chili = false;
 let count = +(localStorage.getItem('sseok.spray') || 0);
 $('cnt').textContent = S.pad(count);
 const toast = (m) => S.toast(m, 3200);
@@ -166,6 +170,8 @@ const beanGeo = (() => {
 })();
 const beanMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3 });
 const saltMat = new THREE.MeshStandardMaterial({ color: '#FFFFFF', roughness: 0.35, emissive: '#9A9A9A', emissiveIntensity: 0.35 });
+const chiliMat = new THREE.MeshStandardMaterial({ color: '#C4160E', roughness: 0.6, emissive: '#4A0400', emissiveIntensity: 0.4 });
+const chiliGeo = new THREE.BoxGeometry(1, 0.22, 0.75);
 const jukMat = new THREE.MeshPhysicalMaterial({ color: '#4A0A0E', roughness: 0.22, specularIntensity: 0.3, envMapIntensity: 0.15 });
 const ricecake = new THREE.MeshStandardMaterial({ color: '#F3EAD8', roughness: 0.45 });
 
@@ -180,6 +186,14 @@ const fills = {};
     m.scale.setScalar(rnd(0.006, 0.011)); m.position.set(Math.cos(a) * r, 0.084 + 0.02 * (1 - r / 0.098), Math.sin(a) * r);
     m.rotation.set(rnd(0, 3), rnd(0, 3), rnd(0, 3)); salt.add(m);
   }
+  // 고춧가루: 버튼을 누르면 소금 위에 솔솔
+  const flakes = new THREE.Group(); flakes.visible = false; salt.add(flakes);
+  for (let i = 0; i < 70; i++) {
+    const m = new THREE.Mesh(chiliGeo, chiliMat), a = rnd(0, 6.28), r = Math.sqrt(Math.random()) * 0.092;
+    m.scale.setScalar(rnd(0.004, 0.008)); m.position.set(Math.cos(a) * r, 0.0655 + 0.04 * (1 - r / 0.098), Math.sin(a) * r);
+    m.rotation.set(rnd(-0.4, 0.4), rnd(0, 6), rnd(-0.4, 0.4)); flakes.add(m);
+  }
+  salt.userData.flakes = flakes;
   const bean = new THREE.Group();
   const bed = new THREE.Mesh(new THREE.CircleGeometry(0.096, 28), new THREE.MeshStandardMaterial({ color: '#3A0A0C', roughness: 0.6 }));
   bed.rotation.x = -Math.PI / 2; bed.position.y = 0.066; bean.add(bed);
@@ -217,7 +231,7 @@ st.onFrame((dt) => {
   if (flick >= 0) {
     flick += dt / 0.34;
     k = Math.sin(Math.PI * Math.min(1, flick));
-    if (pending && flick > 0.38) { spawn(pending.c, pending.power); pending = null; }
+    if (pending && flick > 0.38) { spawn(pending.c, pending.power, pending.full); pending = null; }
     if (flick >= 1) flick = -1;
   }
   holder.position.copy(HOLD).add(sway);
@@ -228,44 +242,52 @@ st.onFrame((dt) => {
 });
 
 // ── 날아가는 알갱이들 (한 번에 그리기) ──
-const CAP = { salt: 3200, bean: 900, drop: 300 };
+const CAP = { salt: 3200, bean: 1400, drop: 300, chili: 1600 };
 const IM = {
   salt: new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), saltMat, CAP.salt),
   bean: new THREE.InstancedMesh(beanGeo, beanMat, CAP.bean),
   drop: new THREE.InstancedMesh(new THREE.SphereGeometry(1, 12, 8), jukMat, CAP.drop),
+  chili: new THREE.InstancedMesh(chiliGeo, chiliMat, CAP.chili),
 };
 Object.values(IM).forEach((m) => { m.count = 0; m.frustumCulled = false; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); st.scene.add(m); });
 let parts = [];
 const dummy = new THREE.Object3D(), qa = new THREE.Quaternion(), ax = V(0, 0, 0);
 
-function spawn(c, power) {
+// full = 그릇을 눌렀을 때: 화면 전체에 흩뿌림
+const VIEW_H = Math.tan(THREE.MathUtils.degToRad(30)) * -PLANE;
+function spawn(c, power, full = false) {
   const mouth = holder.localToWorld(V(0, 0.09, 0));
-  const n = weapon === 'salt' ? Math.round(30 + 45 * power) : weapon === 'bean' ? Math.round(10 + 12 * power) : Math.round(9 + 7 * power);
-  // 세게 흔들수록 넓게 퍼짐 (살살 = 한 줌, 세게 = 화면 가득)
-  const spread = (weapon === 'salt' ? 0.5 : weapon === 'bean' ? 0.42 : 0.36) * (weapon === 'juk' ? 1 : 0.25 + 1.75 * power * power);
-  for (let i = 0; i < n; i++) {
-    const kind = weapon === 'juk' ? 'drop' : weapon;
-    const big = false;
-    const T = big ? c.clone() : c.clone().add(V(rnd(-1, 1) * spread, rnd(-1, 1) * spread * 0.8, 0));
-    const p = mouth.clone().add(V(rnd(-0.03, 0.03), rnd(-0.01, 0.02), rnd(-0.03, 0.03)));
-    const tt = rnd(0.3, 0.42);
-    const v = T.clone().sub(p).divideScalar(tt); v.y += 0.5 * G * tt;
-    parts.push({
-      kind, big, p, v, T, mode: 'fly', power,
-      s: kind === 'salt' ? rnd(0.012, 0.022) : kind === 'bean' ? rnd(0.026, 0.034) : rnd(0.018, 0.042),
-      q: new THREE.Quaternion().setFromEuler(new THREE.Euler(rnd(0, 6), rnd(0, 6), rnd(0, 6))),
-      w: V(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).normalize().multiplyScalar(rnd(6, 16)),
-    });
+  let n = weapon === 'salt' ? Math.round(30 + 45 * power) : weapon === 'bean' ? Math.round(16 + 26 * power) : Math.round(9 + 7 * power);
+  if (full) n = weapon === 'salt' ? 190 : weapon === 'bean' ? 80 : 22;
+  // 세게 흔들수록 넓게 퍼짐 (살살 = 한 줌, 세게 = 화면 가득). 팥도 소금만큼
+  const spread = (weapon === 'juk' ? 0.36 : 0.5 * (0.25 + 1.75 * power * power));
+  const hw = VIEW_H * st.camera.aspect * 1.05, hh = VIEW_H * 0.95;
+  const kinds = [weapon === 'juk' ? 'drop' : weapon];
+  if (weapon === 'salt' && chili) kinds.push('chili');
+  for (const kind of kinds) {
+    const m = kind === 'chili' ? Math.round(n * 0.45) : n;
+    for (let i = 0; i < m; i++) {
+      const T = full ? V(rnd(-hw, hw), rnd(-hh, hh), PLANE) : c.clone().add(V(rnd(-1, 1) * spread, rnd(-1, 1) * spread * 0.8, 0));
+      const p = mouth.clone().add(V(rnd(-0.03, 0.03), rnd(-0.01, 0.02), rnd(-0.03, 0.03)));
+      const tt = rnd(0.3, 0.42) * (full ? 1.15 : 1);
+      const v = T.clone().sub(p).divideScalar(tt); v.y += 0.5 * G * tt;
+      parts.push({
+        kind, big: false, p, v, T, mode: 'fly', power,
+        s: kind === 'salt' ? rnd(0.012, 0.022) : kind === 'chili' ? rnd(0.014, 0.026) : kind === 'bean' ? rnd(0.026, 0.034) : rnd(0.018, 0.042),
+        q: new THREE.Quaternion().setFromEuler(new THREE.Euler(rnd(0, 6), rnd(0, 6), rnd(0, 6))),
+        w: V(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).normalize().multiplyScalar(rnd(6, 16)),
+      });
+    }
   }
 }
 
 function land(o) {
   o.p.z = PLANE + rnd(0.002, 0.012);
-  if (o.kind === 'salt') {
-    if (Math.random() < 0.85) { o.mode = 'stuck'; return; }
+  if (o.kind === 'salt' || o.kind === 'chili') {
+    if (Math.random() < (o.kind === 'chili' ? 0.75 : 0.85)) { o.mode = 'stuck'; return; }
     o.mode = 'fall'; o.v.set(rnd(-0.3, 0.3), rnd(0, 0.5), rnd(0.2, 0.5));
   } else if (o.kind === 'bean') {
-    if (Math.random() < 0.35) { o.mode = 'stuck'; return; }
+    if (Math.random() < 0.6) { o.mode = 'stuck'; return; }
     o.mode = 'fall'; o.v.set(rnd(-0.8, 0.8), rnd(0.5, 1.6), rnd(0.4, 1));
     S.noise(.03, 2600, 'bandpass', .5);
   } else {
@@ -368,7 +390,7 @@ st.onFrame((dt) => {
   // 붙어 있는 게 너무 많으면 오래된 것부터 정리
   let stuck = 0; for (const o of parts) if (o.mode === 'stuck') stuck++;
   if (stuck > 2600) { let cut = stuck - 2600; parts = parts.filter((o) => !(o.mode === 'stuck' && cut-- > 0)); }
-  const idx = { salt: 0, bean: 0, drop: 0 };
+  const idx = { salt: 0, bean: 0, drop: 0, chili: 0 };
   for (const o of parts) {
     const im = IM[o.kind], i = idx[o.kind];
     if (i >= CAP[o.kind]) continue;
@@ -394,12 +416,13 @@ const SOUND = {
   juk: () => { for (let i = 0; i < 4; i++) S.noise(.12, 420, 'lowpass', .7, .3 + i * .05 + Math.random() * .03); },
 };
 const planeZ = new THREE.Plane(V(0, 0, 1), -PLANE);
-function burst(power, ev) {
+function burst(power, ev, full = false) {
   if (flick >= 0) return;
   let c = null;
-  if (ev) { const hp = V(0, 0, 0); if (st.ray(ev).ray.intersectPlane(planeZ, hp)) c = hp; }
-  if (!c) c = V(rnd(-0.35, 0.35), rnd(-0.05, 0.4), PLANE);
-  flick = 0; pending = { c, power };
+  if (ev && !full) { const hp = V(0, 0, 0); if (st.ray(ev).ray.intersectPlane(planeZ, hp)) c = hp; }
+  if (!c) c = full ? V(0, 0.2, PLANE) : V(rnd(-0.35, 0.35), rnd(-0.05, 0.4), PLANE);
+  flick = 0; pending = { c, power, full };
+  if (weapon === 'salt' && ++saltN >= 3 && !chili) $('chili').hidden = false;
   SOUND[weapon]();
   S.vib(weapon === 'juk' ? 45 : 25);
   const sp = st.toScreen(c);
@@ -457,14 +480,23 @@ $('nocam').addEventListener('click', () => begin(false));
 
 // 화면 누르기 = 그 자리에 뿌리기 (흔들기가 안 될 때, 컴퓨터)
 app.addEventListener('pointerdown', (e) => {
-  if (!started || e.target.closest('button, a, .top, .tools')) return;
+  if (!started || e.target.closest('button, a, .top, .tools, .chili')) return;
   S.audio();
-  burst(.6, e);
+  // 그릇(손 포함)을 누르면 화면 가득, 다른 곳을 누르면 그 자리에
+  const onBowl = st.ray(e).intersectObject(holder, true).length > 0;
+  burst(onBowl ? 1 : .6, e, onBowl);
+});
+$('chili').addEventListener('click', () => {
+  chili = true; $('chili').hidden = true;
+  fills.salt.userData.flakes.visible = true;
+  S.noise(.25, 3800, 'highpass', .3);
+  toast('고춧가루 솔솔! 이제 소금이랑 같이 뿌려져요');
 });
 
 document.querySelectorAll('.tool').forEach((b) => b.addEventListener('click', () => {
   if (b.dataset.w !== weapon) wipe(); // 다른 걸로 바꾸면 전에 뿌린 건 싹 치움
   setWeapon(b.dataset.w);
+  $('chili').hidden = !(b.dataset.w === 'salt' && saltN >= 3 && !chili);
   document.querySelectorAll('.tool').forEach((o) => o.setAttribute('aria-pressed', String(o === b)));
 }));
 
@@ -513,6 +545,8 @@ try { st.renderer.compile(st.scene, st.camera); } catch (e) {}
 const qs = new URLSearchParams(location.search);
 if (qs.has('play')) { started = true; $('gate').hidden = true; }
 if (qs.get('w')) setWeapon(qs.get('w'));
+if (qs.has('chili')) { chili = true; fills.salt.userData.flakes.visible = true; }
+if (qs.has('full')) setTimeout(() => { spawn(V(0, 0, PLANE), 1, true); parts.forEach((o) => { o.p.copy(o.T); land(o); if (o.mode === 'fall') o.mode = 'dead'; }); }, 300);
 if (qs.has('testhit')) {
   setTimeout(() => {
     [V(-0.3, 0.3, PLANE), V(0.25, 0.05, PLANE), V(0, -0.4, PLANE)].forEach((c) => spawn(c, +(qs.get('p') || 0.8)));
