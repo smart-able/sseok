@@ -7,21 +7,15 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@500;700;900&display=swap">
 <link rel="stylesheet" href="common.css">
 <style>
-  .backdrop { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
-  .jori { position: absolute; width: 140px; height: 180px; padding: 0; border: 0; background: none; cursor: grab; touch-action: none; filter: drop-shadow(5px 5px 0 #0B1F1B); z-index: 2; }
-  .jori:active { cursor: grabbing; }
-  .jori svg { display: block; width: 100%; height: 100%; }
-  .jori.home { transition: left .35s cubic-bezier(.3, 1.6, .5, 1), top .35s cubic-bezier(.3, 1.6, .5, 1); }
-  .jori.hung { cursor: default; transform-origin: 50% 4px; animation: swing 1.6s ease-in-out 2; }
-  @keyframes swing { 25% { transform: rotate(7deg); } 75% { transform: rotate(-7deg); } }
-  .coin { position: absolute; width: 26px; height: 26px; pointer-events: none; z-index: 3; animation: fall .55s cubic-bezier(.5, 0, 1, 1) forwards; }
-  @keyframes fall { from { transform: translateY(var(--from)) rotate(0); } to { transform: translateY(0) rotate(540deg); } }
+  .stage canvas { cursor: grab; }
   .tally { position: absolute; left: 50%; transform: translateX(-50%); text-align: center; pointer-events: none; z-index: 3; }
   .tally b { display: block; font-family: var(--display); font-weight: 900; font-size: 46px; line-height: 1; letter-spacing: -0.03em; color: var(--hwang); text-shadow: 3px 3px 0 var(--heuk); }
   .tally span { display: inline-block; margin-top: 8px; padding: 4px 10px; background: var(--heuk); font-size: 14px; font-weight: 700; }
   .foot { flex-shrink: 0; padding: 12px 18px calc(16px + env(safe-area-inset-bottom)); display: flex; gap: 10px; }
   .foot a { flex: 1; display: flex; align-items: center; justify-content: center; text-decoration: none; }
+  .err { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 30px; text-align: center; font-size: 15px; font-weight: 700; }
 </style>
+<script type="importmap">{ "imports": { "three": "./vendor/three.module.js" } }</script>
 </head>
 <body>
 <div class="app">
@@ -31,29 +25,9 @@
     <div class="count">오늘 액땜<b id="cnt">000</b></div>
   </header>
   <div class="band" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-  <main class="stage" id="stage">
-    <svg class="backdrop" id="bd" aria-hidden="true"></svg>
+  <main class="stage" id="stage" tabindex="0" aria-label="대문 앞 복조리. 끌어서 대문 못에 걸어요 (누르기나 엔터로 바로 걸려요)">
     <div class="hint" id="hint">복조리를 끌어서 대문 못에 걸어요</div>
     <div class="tally" id="tally" hidden><b id="bokN">복 0알</b><span id="bokT"></span></div>
-    <button class="jori" id="jori" aria-label="복조리. 끌어서 대문에 걸기 (누르면 바로 걸려요)">
-      <svg viewBox="0 0 140 180" aria-hidden="true">
-        <path d="M70 4 q-14 0 -14 14 v34 M70 4 q14 0 14 14 v34" fill="none" stroke="#1A1A1A" stroke-width="9" stroke-linecap="round"/>
-        <path d="M70 4 q-14 0 -14 14 v34 M70 4 q14 0 14 14 v34" fill="none" stroke="#C99A55" stroke-width="5" stroke-linecap="round"/>
-        <path d="M56 40 h28 l6 12 h-40z" fill="#C8102E" stroke="#1A1A1A" stroke-width="3" stroke-linejoin="round"/>
-        <path d="M60 52 l-8 22 M70 52 v24 M80 52 l8 22" stroke="#1A1A1A" stroke-width="7" stroke-linecap="round"/>
-        <path d="M60 52 l-8 22" stroke="#C8102E" stroke-width="4" stroke-linecap="round"/>
-        <path d="M70 52 v24" stroke="#F2C230" stroke-width="4" stroke-linecap="round"/>
-        <path d="M80 52 l8 22" stroke="#1D4E89" stroke-width="4" stroke-linecap="round"/>
-        <g id="pile"></g>
-        <path d="M14 78 q56 -22 112 0 l-12 84 q-44 26 -88 0z" fill="#D9A95B" stroke="#1A1A1A" stroke-width="4" stroke-linejoin="round"/>
-        <g stroke="#A87A35" stroke-width="3" fill="none">
-          <path d="M24 92 l88 60 M22 112 l70 52 M30 82 l92 64 M50 76 l72 50"/>
-          <path d="M116 92 l-88 60 M118 112 l-70 52 M110 82 l-92 64 M90 76 l-72 50"/>
-        </g>
-        <path d="M14 78 q56 -22 112 0" fill="none" stroke="#1A1A1A" stroke-width="6"/>
-        <path d="M14 78 q56 -22 112 0" fill="none" stroke="#E9C07A" stroke-width="2.5"/>
-      </svg>
-    </button>
   </main>
   <div class="foot" id="foot" hidden>
     <a class="btn light" href="index.html">처음으로</a>
@@ -61,127 +35,239 @@
   </div>
 </div>
 <script src="common.js"></script>
-<script>
-(() => {
-  const $ = (id) => document.getElementById(id);
-  const stage = $('stage'), jori = $('jori'), bd = $('bd');
-  const n = S.today();
-  $('cnt').textContent = S.pad(n);
-  let W, H, hook = { x: 0, y: 0 }, homePos = { x: 0, y: 0 }, hung = false;
-  const COIN = '<svg viewBox="0 0 26 26"><circle cx="13" cy="13" r="11" fill="#F2C230" stroke="#1A1A1A" stroke-width="2.5"/><rect x="9.5" y="9.5" width="7" height="7" fill="#1E4D45" stroke="#1A1A1A" stroke-width="2"/></svg>';
+<script type="module">
+import { THREE, createStage, makeGate, canvasTexture, rnd } from './scene3d.js';
 
-  function drawBackdrop() {
-    bd.setAttribute('viewBox', `0 0 ${W} ${H}`);
-    const roofY = 46, lintelY = roofY + 40, cx = W / 2;
-    let band = '';
-    const cols = ['#C8102E', '#F2C230', '#1D4E89', '#F5EEDC', '#2E8B57'];
-    const seg = (W - 60) / 10;
-    for (let i = 0; i < 10; i++) band += `<rect x="${30 + i * seg}" y="${lintelY}" width="${seg + .5}" height="14" fill="${cols[i % 5]}"/>`;
-    bd.innerHTML = `
-      <path d="M8 ${roofY} h${W - 16} l-22 40 h${-(W - 60)}z" fill="#1A1A1A"/>
-      ${band}
-      <rect x="40" y="${lintelY + 14}" width="${W - 80}" height="${H}" fill="#8E1A1A" stroke="#1A1A1A" stroke-width="3"/>
-      <rect x="54" y="${lintelY + 28}" width="${(W - 116) / 2}" height="${H}" fill="#C8102E" stroke="#1A1A1A" stroke-width="3"/>
-      <rect x="${cx + 4}" y="${lintelY + 28}" width="${(W - 116) / 2}" height="${H}" fill="#C8102E" stroke="#1A1A1A" stroke-width="3"/>
-      <circle cx="${cx}" cy="${hook.y}" r="7" fill="#F2C230" stroke="#1A1A1A" stroke-width="3"/>
-      <path d="M${cx} ${hook.y} v10" stroke="#1A1A1A" stroke-width="4"/>
-      ${hung ? '' : `<circle cx="${cx}" cy="${hook.y}" r="22" fill="none" stroke="#F2C230" stroke-width="3" stroke-dasharray="5 6"/>`}`;
-  }
+const $ = (id) => document.getElementById(id);
+const host = $('stage');
+const n = S.today();
+$('cnt').textContent = S.pad(n);
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
-  function layout() {
-    W = stage.clientWidth; H = stage.clientHeight;
-    hook = { x: W / 2, y: 46 + 40 + 44 };
-    homePos = { x: W / 2 - 70, y: H - 200 };
-    drawBackdrop();
-    if (hung) setPos(hook.x - 70, hook.y - 4); else setPos(homePos.x, homePos.y);
-    $('tally').style.top = (hook.y + 196) + 'px';
-  }
-  function setPos(x, y) { jori.style.left = x + 'px'; jori.style.top = y + 'px'; }
+let st;
+try {
+  st = createStage(host, { set: 'none', eye: V(0, 1.6, 6.6), look: V(0, 1.55, 0), fov: 44 });
+} catch (e) {
+  host.insertAdjacentHTML('beforeend', '<div class="err">이 브라우저에선 3D를 못 그려요. 다른 브라우저로 열어 주세요.</div>');
+  throw e;
+}
+st.key.position.set(2.2, 5, 5); st.key.target.position.set(0, 1.2, 0.5); st.scene.add(st.key.target);
+Object.assign(st.key.shadow.camera, { left: -3, right: 3, top: 3, bottom: -3 }); st.key.shadow.camera.updateProjectionMatrix();
 
-  function pile(k) {
-    // 복조리 입구 위로 엽전이 쌓여 보이게 (최대 9개)
-    const spots = [[40, 72], [62, 68], [84, 68], [104, 72], [52, 62], [74, 58], [94, 62], [64, 50], [84, 50]];
-    let s = '';
-    for (let i = 0; i < Math.min(9, k); i++) {
-      const [x, y] = spots[i];
-      s += `<circle cx="${x}" cy="${y}" r="10" fill="#F2C230" stroke="#1A1A1A" stroke-width="2.5"/><rect x="${x - 3}" y="${y - 3}" width="6" height="6" fill="#1E4D45" stroke="#1A1A1A" stroke-width="1.5"/>`;
+// ── 대문 + 마당 ──
+st.scene.add(makeGate());
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(12, 8), new THREE.MeshStandardMaterial({
+  map: canvasTexture(256, 256, (x, w, h) => {
+    x.fillStyle = '#5B5A52'; x.fillRect(0, 0, w, h);
+    for (let i = 0; i < 6; i++) for (let j = 0; j < 6; j++) {
+      const v = 80 + rnd(-12, 12); x.fillStyle = `rgb(${v},${v - 2},${v - 8})`;
+      x.fillRect(i * 43 + 2 + (j % 2) * 20, j * 43 + 2, 39, 39);
     }
-    $('pile').innerHTML = s;
-  }
+  }, [4, 3]), roughness: 0.95,
+}));
+ground.rotation.x = -Math.PI / 2; ground.position.z = 3; ground.receiveShadow = true;
+st.scene.add(ground);
 
-  function hang(animate) {
-    hung = true;
-    S.hung(true);
-    jori.classList.remove('home');
-    setPos(hook.x - 70, hook.y - 4);
-    jori.classList.add('hung');
-    jori.setAttribute('aria-label', '대문에 걸린 복조리');
-    drawBackdrop();
-    $('hint').hidden = true;
-    if (animate) { S.noise(.08, 1200, 'bandpass', .8); S.vib(30); }
-    fill(animate);
-  }
+// 금색 못
+const HOOK = V(0, 2.18, 0.17);
+const gold = new THREE.MeshStandardMaterial({ color: '#D9A82E', metalness: 0.85, roughness: 0.3 });
+{
+  const nail = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.14, 12), gold);
+  nail.rotation.x = Math.PI / 2; nail.position.set(0, HOOK.y, 0.1); nail.castShadow = true; st.scene.add(nail);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.035, 16, 12), gold);
+  head.position.set(0, HOOK.y + 0.005, 0.18); st.scene.add(head);
+}
+const target = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.012, 8, 40), new THREE.MeshBasicMaterial({ color: '#F2C230' }));
+target.position.copy(HOOK); st.scene.add(target);
 
-  function fill(animate) {
-    $('tally').hidden = false;
-    $('bokT').textContent = n ? '오늘 액땜 ' + n + '번만큼 담았어요' : '아직 액땜을 안 했어요. 잡귀부터 쫓고 와요';
-    const show = animate ? Math.min(n, 24) : 0;
-    let i = 0;
-    const set = (k) => { $('bokN').textContent = '복 ' + k + '알'; pile(k); };
-    if (!show) { set(n); $('foot').hidden = false; return; }
-    set(0);
-    const mouthX = hook.x, mouthY = hook.y + 60;
-    const drop = () => {
-      const c = document.createElement('div');
-      c.className = 'coin'; c.innerHTML = COIN;
-      c.style.left = (mouthX - 13 + S.rnd(-30, 30)) + 'px';
-      c.style.top = (mouthY - 13) + 'px';
-      c.style.setProperty('--from', -(mouthY + 40) + 'px');
-      stage.appendChild(c);
-      setTimeout(() => {
-        c.remove();
-        i++;
-        set(i === show ? n : Math.round(i / show * n));
-        S.ping(S.pick([1800, 2100, 2400]), 0, .18, 'triangle', .18);
-        if (i === show) { S.ping(1568, .1, .5); S.ping(2093, .2, .7); S.shout(stage, W / 2, hook.y + 150, '복 들어와라!'); $('foot').hidden = false; }
-      }, 550);
-      if (i + document.querySelectorAll('.coin').length < show) setTimeout(drop, 110);
-    };
-    drop();
+// ── 복조리: 대나무로 엮은 바구니 + 손잡이 + 오방색 끈. 원점 = 거는 고리 ──
+const weave = canvasTexture(256, 256, (x, w, h) => {
+  x.fillStyle = '#D9A95B'; x.fillRect(0, 0, w, h);
+  const s = 32;
+  for (let i = 0; i < w / s; i++) for (let j = 0; j < h / s; j++) {
+    const over = (i + j) % 2;
+    x.fillStyle = over ? '#E6BC74' : '#C39248';
+    x.fillRect(i * s + 2, j * s + 2, s - 4, s - 4);
+    x.fillStyle = 'rgba(90,55,15,0.35)';
+    if (over) x.fillRect(i * s + 2, j * s + s / 2 - 1, s - 4, 2); else x.fillRect(i * s + s / 2 - 1, j * s + 2, 2, s - 4);
   }
+}, [6, 3]);
+const bamboo = new THREE.MeshStandardMaterial({ map: weave, roughness: 0.75, side: THREE.DoubleSide });
+const cane = new THREE.MeshStandardMaterial({ color: '#B8894A', roughness: 0.6 });
 
-  // ── 끌어서 걸기 ──
-  let drag = null;
-  jori.addEventListener('pointerdown', (e) => {
-    S.audio();
-    if (hung) return;
-    jori.classList.remove('home');
-    const r = jori.getBoundingClientRect();
-    drag = { dx: e.clientX - r.left, dy: e.clientY - r.top, moved: 0, sx: e.clientX, sy: e.clientY };
-    jori.setPointerCapture(e.pointerId);
+const jori = new THREE.Group();
+const basket = new THREE.Group();
+{
+  const loop = new THREE.Mesh(new THREE.TorusGeometry(0.035, 0.009, 8, 20), new THREE.MeshStandardMaterial({ color: '#C8102E', roughness: 0.6 }));
+  jori.add(loop);
+  const curve = new THREE.QuadraticBezierCurve3(V(0, -0.03, 0), V(0, -0.2, 0.05), V(0, -0.33, -0.02));
+  for (const dx of [-0.022, 0, 0.022]) jori.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 16, 0.02, 8), cane).translateX(dx));
+  ['#C8102E', '#F2C230', '#1D4E89'].forEach((c, i) => {
+    const r = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.34, 0.006), new THREE.MeshStandardMaterial({ color: c, roughness: 0.7 }));
+    r.position.set((i - 1) * 0.045, -0.2, 0.07); r.rotation.z = (i - 1) * 0.12; jori.add(r);
   });
-  jori.addEventListener('pointermove', (e) => {
-    if (!drag) return;
-    const sr = stage.getBoundingClientRect();
-    drag.moved = Math.max(drag.moved, Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy));
-    setPos(e.clientX - sr.left - drag.dx, e.clientY - sr.top - drag.dy);
-  });
-  function release() {
-    if (!drag) return;
-    const tapped = drag.moved < 8;
-    drag = null;
-    const x = parseFloat(jori.style.left) + 70, y = parseFloat(jori.style.top);
-    if (tapped || Math.hypot(x - hook.x, y - hook.y) < 90) hang(true);
-    else { jori.classList.add('home'); setPos(homePos.x, homePos.y); S.toast('대문 가운데 금색 못 쪽으로 끌어 올려요'); }
+  // 국자처럼 납작하고 끝이 좁은 조리 모양
+  const prof = [[0.001, -0.62], [0.07, -0.58], [0.15, -0.46], [0.22, -0.3], [0.27, -0.13], [0.285, -0.03], [0.28, 0]].map(([r, y]) => new THREE.Vector2(r, y));
+  const body = new THREE.Group(); body.scale.z = 0.55; basket.add(body);
+  body.add(new THREE.Mesh(new THREE.LatheGeometry(prof, 40), bamboo));
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.024, 10, 40), cane);
+  rim.rotation.x = Math.PI / 2; body.add(rim);
+  // 세로 살 (엮은 대나무 줄기)
+  for (let i = 0; i < 10; i++) {
+    const a = i / 10 * Math.PI * 2;
+    const rib = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(prof.map((p) => V(Math.cos(a) * p.x * 1.02, p.y, Math.sin(a) * p.x * 1.02))), 16, 0.008, 5), cane);
+    body.add(rib);
   }
-  jori.addEventListener('pointerup', release);
-  jori.addEventListener('pointercancel', release);
-  jori.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && !hung) { e.preventDefault(); S.audio(); hang(true); } });
+  basket.rotation.x = 0.5;
+  basket.position.set(0, -0.404, 0.115);
+  jori.add(basket);
+}
+jori.traverse((m) => { if (m.isMesh) m.castShadow = true; });
+const HOME = V(0, 1.0, 1.5);
+jori.position.copy(HOME);
+st.scene.add(jori);
 
-  addEventListener('resize', layout);
-  layout();
-  if (S.hung()) hang(false);
+// ── 엽전 ──
+const coinGeo = (() => {
+  const s = new THREE.Shape(); s.absarc(0, 0, 0.06, 0, Math.PI * 2, false);
+  const h = new THREE.Path(); const q = 0.017; h.moveTo(-q, -q); h.lineTo(q, -q); h.lineTo(q, q); h.lineTo(-q, q); h.lineTo(-q, -q); s.holes.push(h);
+  const g = new THREE.ExtrudeGeometry(s, { depth: 0.01, bevelEnabled: true, bevelThickness: 0.004, bevelSize: 0.004, bevelSegments: 1, curveSegments: 18 });
+  g.center(); return g;
 })();
+const pile = new THREE.Group(); pile.position.set(0, 0.0, 0.02); pile.scale.setScalar(1.2); basket.add(pile);
+function setPile(k) {
+  while (pile.children.length > Math.min(14, k)) pile.remove(pile.children[pile.children.length - 1]);
+  while (pile.children.length < Math.min(14, k)) {
+    // 바구니 입구 위로 엽전이 쌓여 삐죽 보이게
+    const i = pile.children.length, row = Math.floor(i / 5), col = i % 5;
+    const c = new THREE.Mesh(coinGeo, gold);
+    c.position.set((col - 2) * 0.07 * (1 - row * 0.2) + rnd(-0.01, 0.01), -0.03 + row * 0.04, -0.03 + row * 0.02);
+    c.rotation.set(rnd(-0.6, -0.2), rnd(-0.4, 0.4), rnd(0, 6)); c.castShadow = true;
+    pile.add(c);
+  }
+}
+const falling = [];
+
+// ── 움직임: 끌기, 제자리로, 걸리기(흔들흔들), 떨어지는 엽전 ──
+let hung = false, mode = 'home', drag = null, swing = { a: 0, v: 0 }, move = null, tt = 0;
+st.onFrame((dt) => {
+  tt += dt;
+  if (!hung) { target.scale.setScalar(1 + Math.sin(tt * 4) * 0.08); target.visible = true; } else target.visible = false;
+  if (move) {
+    move.t = Math.min(1, move.t + dt / move.dur);
+    const e = 1 - (1 - move.t) ** 3;
+    jori.position.lerpVectors(move.from, move.to, e);
+    if (move.t >= 1) { const f = move.done; move = null; if (f) f(); }
+  }
+  if (mode === 'hung') {
+    swing.v += (-22 * swing.a - 1.1 * swing.v) * dt; swing.a += swing.v * dt;
+    jori.rotation.z = swing.a; jori.rotation.x = -swing.a * 0.3;
+  } else if (mode === 'home' && !drag && !move) {
+    jori.rotation.z = Math.sin(tt * 1.8) * 0.03;
+  }
+  for (let i = falling.length - 1; i >= 0; i--) {
+    const c = falling[i];
+    c.v -= 9.8 * dt; c.m.position.y += c.v * dt; c.m.rotation.x += dt * 9; c.m.rotation.y += dt * 5;
+    const mouth = basket.localToWorld(V(0, -0.05, 0));
+    c.m.position.x += (mouth.x + c.dx - c.m.position.x) * Math.min(1, dt * 8);
+    c.m.position.z += (mouth.z - c.m.position.z) * Math.min(1, dt * 8);
+    if (c.m.position.y <= mouth.y) { st.scene.remove(c.m); falling.splice(i, 1); c.arrive(); }
+  }
+});
+
+function layoutTally() {
+  const sp = st.toScreen(HOOK);
+  $('tally').style.top = Math.min(host.clientHeight - 110, sp.y + 210) + 'px';
+}
+new ResizeObserver(layoutTally).observe(host);
+
+function hang(animate) {
+  if (hung) return;
+  hung = true; drag = null;
+  S.hung(true);
+  $('hint').hidden = true;
+  host.querySelector('canvas').style.cursor = 'default';
+  const settle = () => { mode = 'hung'; swing = { a: animate ? 0.32 : 0, v: 0 }; if (animate) { S.noise(.08, 1200, 'bandpass', .8); S.vib(30); } fill(animate); };
+  if (animate) { mode = 'moving'; move = { from: jori.position.clone(), to: HOOK.clone(), t: 0, dur: 0.3, done: settle }; }
+  else { jori.position.copy(HOOK); settle(); }
+}
+
+function fill(animate) {
+  layoutTally();
+  $('tally').hidden = false;
+  $('bokT').textContent = n ? '오늘 액땜 ' + n + '번만큼 담았어요' : '아직 액땜을 안 했어요. 잡귀부터 쫓고 와요';
+  const show = animate ? Math.min(n, 24) : 0;
+  const set = (k) => { $('bokN').textContent = '복 ' + k + '알'; setPile(k); };
+  if (!show) { set(n); $('foot').hidden = false; return; }
+  set(0);
+  let got = 0;
+  for (let i = 0; i < show; i++) setTimeout(() => {
+    const m = new THREE.Mesh(coinGeo, gold); m.castShadow = true;
+    const mouth = basket.localToWorld(V(0, -0.05, 0));
+    m.position.set(mouth.x + rnd(-0.5, 0.5), 4.2, mouth.z);
+    st.scene.add(m);
+    falling.push({ m, v: 0, dx: rnd(-0.12, 0.12), arrive: () => {
+      got++;
+      set(got === show ? n : Math.round(got / show * n));
+      swing.v += rnd(-0.4, 0.4);
+      S.ping(S.pick([1800, 2100, 2400]), 0, .18, 'triangle', .18);
+      if (got === show) {
+        S.ping(1568, .1, .5); S.ping(2093, .2, .7);
+        const sp = st.toScreen(HOOK);
+        S.shout(host, host.clientWidth / 2, sp.y - 30, '복 들어와라!');
+        $('foot').hidden = false;
+      }
+    } });
+  }, i * 110);
+}
+
+// ── 끌어서 걸기 ──
+const cv = st.canvas;
+const dragPlane = new THREE.Plane(V(0, 0, 1), -0.9);
+const hp = V(0, 0, 0);
+cv.addEventListener('pointerdown', (ev) => {
+  S.audio();
+  if (hung || move) return;
+  const rc = st.ray(ev);
+  if (!rc.intersectObject(jori, true).length) return;
+  rc.ray.intersectPlane(dragPlane, hp);
+  drag = { off: jori.position.clone().sub(hp), sx: ev.clientX, sy: ev.clientY, moved: 0 };
+  mode = 'drag';
+  cv.setPointerCapture(ev.pointerId);
+  cv.style.cursor = 'grabbing';
+});
+cv.addEventListener('pointermove', (ev) => {
+  if (!drag) return;
+  drag.moved = Math.max(drag.moved, Math.hypot(ev.clientX - drag.sx, ev.clientY - drag.sy));
+  if (st.ray(ev).ray.intersectPlane(dragPlane, hp)) {
+    const p = hp.add(drag.off);
+    p.y = Math.max(HOME.y, p.y);
+    jori.position.lerp(p, 0.6);
+    jori.position.z = THREE.MathUtils.lerp(HOME.z, 0.9, Math.min(1, (jori.position.y - HOME.y) / 0.6));
+    jori.rotation.z = THREE.MathUtils.clamp((p.x - jori.position.x) * -2, -0.3, 0.3);
+  }
+});
+function release() {
+  if (!drag) return;
+  const tapped = drag.moved < 8;
+  drag = null;
+  cv.style.cursor = 'grab';
+  const near = Math.hypot(jori.position.x - HOOK.x, jori.position.y - HOOK.y) < 0.55;
+  if (tapped || near) hang(true);
+  else {
+    mode = 'home';
+    move = { from: jori.position.clone(), to: HOME.clone(), t: 0, dur: 0.35, done: null };
+    S.toast('대문 가운데 금색 못 쪽으로 끌어 올려요');
+  }
+}
+cv.addEventListener('pointerup', release);
+cv.addEventListener('pointercancel', release);
+host.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && !hung) { e.preventDefault(); S.audio(); hang(true); } });
+
+try { st.renderer.compile(st.scene, st.camera); } catch (e) {}
+if (S.hung()) hang(false);
+// 화면 확인용: ?testhit 바로 걸고 엽전 떨어뜨리기
+if (new URLSearchParams(location.search).has('testhit')) setTimeout(() => hang(true), 300);
 </script>
 </body>
 </html>

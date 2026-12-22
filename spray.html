@@ -15,9 +15,9 @@
   html, body { margin: 0; height: 100%; background: #000; font-family: 'Noto Sans KR', sans-serif; overscroll-behavior: none; overflow: hidden; word-break: keep-all; }
   .app { position: relative; max-width: 430px; height: 100dvh; margin: 0 auto; overflow: hidden; background: var(--ground); color: var(--baek); user-select: none; -webkit-user-select: none; touch-action: manipulation; }
 
-  video, canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  video, #view { position: absolute; inset: 0; width: 100%; height: 100%; }
   video { object-fit: cover; background: var(--ground); }
-  #stain, #fx { pointer-events: none; }
+  .err { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 30px; text-align: center; font-size: 15px; font-weight: 700; }
 
   .top { position: absolute; left: 0; right: 0; top: 0; padding: calc(10px + env(safe-area-inset-top)) 14px 10px; display: flex; align-items: center; gap: 8px; background: rgba(11,31,27,.72); }
   .back { display: inline-flex; align-items: center; height: 40px; padding: 0 10px; background: #173B35; color: var(--baek); font-size: 14px; font-weight: 700; text-decoration: none; border-radius: 2px; }
@@ -52,12 +52,12 @@
   .toast { position: absolute; left: 50%; bottom: 120px; transform: translateX(-50%); max-width: 90%; padding: 10px 14px; background: var(--heuk); color: var(--baek); font-size: 14px; font-weight: 700; z-index: 6; }
   [hidden] { display: none !important; }
 </style>
+<script type="importmap">{ "imports": { "three": "./vendor/three.module.js" } }</script>
 </head>
 <body>
 <div class="app" id="app">
   <video id="cam" playsinline muted autoplay></video>
-  <canvas id="stain"></canvas>
-  <canvas id="fx"></canvas>
+  <div id="view"></div>
 
   <header class="top">
     <a class="back" href="index.html">← 처음</a>
@@ -101,247 +101,364 @@
 </div>
 
 <script src="common.js"></script>
-<script>
-(() => {
-  const $ = (id) => document.getElementById(id);
-  const app = $('app'), video = $('cam'), stainC = $('stain'), fxC = $('fx');
-  const sctx = stainC.getContext('2d'), fctx = fxC.getContext('2d');
-  const reduce = matchMedia('(prefers-reduced-motion: reduce)');
-  let W = 0, H = 0, DPR = 1;
-  let weapon = 'salt', stream = null, wantCam = false, started = false;
-  let count = +(localStorage.getItem('sseok.spray') || 0);
-  const pad = (n) => String(n).padStart(3, '0');
-  $('cnt').textContent = pad(count);
-  const rnd = (a, b) => a + Math.random() * (b - a);
+<script type="module">
+import { THREE, createStage, makeArm, gripFrame, toFrame, makeGate, rnd } from './scene3d.js';
 
-  function size() {
-    DPR = Math.min(2, devicePixelRatio || 1);
-    W = app.clientWidth; H = app.clientHeight;
-    for (const c of [stainC, fxC]) { c.width = W * DPR; c.height = H * DPR; c.getContext('2d').setTransform(DPR, 0, 0, DPR, 0, 0); }
+const $ = (id) => document.getElementById(id);
+const app = $('app'), video = $('cam'), view = $('view');
+let weapon = 'salt', stream = null, wantCam = false, started = false;
+let count = +(localStorage.getItem('sseok.spray') || 0);
+$('cnt').textContent = S.pad(count);
+const toast = (m) => S.toast(m, 3200);
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+
+let st;
+try {
+  st = createStage(view, { set: 'none', alpha: true, eye: V(0, 0, 0), look: V(0, 0, -1), fov: 60, shadows: false });
+} catch (e) {
+  view.insertAdjacentHTML('beforeend', '<div class="err">이 브라우저에선 3D를 못 그려요. 다른 브라우저로 열어 주세요.</div>');
+  throw e;
+}
+const PLANE = -3, G = 9.8;
+st.key.position.set(-2, 4, 2); st.key.target.position.set(0, 0, -2); st.scene.add(st.key.target);
+st.scene.environmentIntensity = 0.5;
+
+// ── 카메라가 없을 때 뒤에 보이는 대문 ──
+const gate = makeGate();
+gate.scale.setScalar(0.72); gate.position.set(0, -1.45, PLANE - 0.25);
+const yard = new THREE.Mesh(new THREE.PlaneGeometry(14, 8), new THREE.MeshStandardMaterial({ color: '#3A3A36', roughness: 0.95 }));
+yard.rotation.x = -Math.PI / 2; yard.position.set(0, -1.45, PLANE + 1);
+const backdrop = new THREE.Group(); backdrop.add(gate, yard);
+st.scene.add(backdrop);
+
+// ── 손에 든 사발 + 담긴 것 (소금 / 팥 / 팥죽) ──
+const holder = new THREE.Group(); st.scene.add(holder);
+const HOLD = V(0.08, -0.36, -0.98), TILT = 0.6;
+const bowlPts = [[0, 0], [0.05, 0], [0.052, 0.008], [0.085, 0.035], [0.105, 0.066], [0.112, 0.082], [0.106, 0.085], [0.099, 0.072], [0.08, 0.045], [0.045, 0.022], [0, 0.02]]
+  .map(([r, y]) => new THREE.Vector2(r, y));
+const bowl = new THREE.Mesh(new THREE.LatheGeometry(bowlPts, 48), new THREE.MeshStandardMaterial({ color: '#F4F0E6', roughness: 0.3, side: THREE.DoubleSide }));
+holder.add(bowl);
+const rimLine = new THREE.Mesh(new THREE.TorusGeometry(0.1035, 0.0035, 6, 48), new THREE.MeshStandardMaterial({ color: '#1D4E89', roughness: 0.4 }));
+rimLine.rotation.x = Math.PI / 2; rimLine.position.y = 0.074; holder.add(rimLine);
+
+const beanGeo = (() => {
+  const g = new THREE.SphereGeometry(1, 12, 8); g.scale(1, 0.72, 0.7);
+  const p = g.attributes.position, c = new Float32Array(p.count * 3), a = new THREE.Color('#6E1418'), w = new THREE.Color('#F3EAD8');
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    const k = x > 0.35 && x < 0.85 && Math.abs(y) < 0.22 && z > 0.3 ? w : a; // 하얀 배꼽
+    c[i * 3] = k.r; c[i * 3 + 1] = k.g; c[i * 3 + 2] = k.b;
   }
-  size();
-  addEventListener('resize', size);
-
-  function toast(msg) {
-    const t = $('toast'); t.textContent = msg; t.hidden = false;
-    clearTimeout(toast.t); toast.t = setTimeout(() => (t.hidden = true), 3200);
-  }
-
-  // ── 소리 (합성) ──
-  let ac;
-  function audio() { try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume(); } catch (e) {} return ac; }
-  function noise(dur, freq, type, gain, delay = 0) {
-    const a = audio(); if (!a) return;
-    const len = Math.floor(a.sampleRate * dur);
-    const buf = a.createBuffer(1, len, a.sampleRate), d = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2);
-    const s = a.createBufferSource(); s.buffer = buf;
-    const f = a.createBiquadFilter(); f.type = type; f.frequency.value = freq;
-    const g = a.createGain(); g.gain.value = gain;
-    s.connect(f).connect(g).connect(a.destination); s.start(a.currentTime + delay);
-  }
-  const SOUND = {
-    salt: () => noise(.35, 5200, 'highpass', .35),
-    bean: () => { for (let i = 0; i < 7; i++) noise(.03, 2600, 'bandpass', .9, .12 + i * .03 + Math.random() * .02); },
-    juk: () => noise(.3, 450, 'lowpass', 1.1, .18),
-  };
-
-  // ── 던지기: 아래(손)에서 앞(대상)으로 날아가며 작아짐 ──
-  const parts = [], drips = [], falls = [];
-  const SHOUTS = ['썩 물렀거라!', '훠이 훠이!', '냉큼 꺼져라!', '썩 나가거라!', '저리 가라!'];
-
-  function burst(power, tx, ty) {
-    const cx = tx ?? W / 2 + rnd(-W * .12, W * .12);
-    const cy = ty ?? H * .42 + rnd(-H * .08, H * .08);
-    const spread = tx == null ? 1 : .6;
-    const n = weapon === 'salt' ? Math.round(28 + 40 * power) : weapon === 'bean' ? Math.round(9 + 10 * power) : Math.round(5 + 5 * power);
-    for (let i = 0; i < n; i++) {
-      const big = weapon === 'juk' && i === 0;
-      parts.push({
-        kind: weapon, big,
-        x0: W / 2 + rnd(-40, 40), y0: H + 30,
-        x1: big ? cx : cx + rnd(-90, 90) * spread * (weapon === 'salt' ? 1.4 : 1),
-        y1: big ? cy : cy + rnd(-80, 80) * spread,
-        t: -rnd(0, .08), dur: rnd(.22, .36), arc: rnd(60, 160),
-        size: weapon === 'salt' ? rnd(2.5, 5) : weapon === 'bean' ? rnd(6, 9) : big ? rnd(46, 64) * (0.8 + power * .5) : rnd(7, 14),
-        rot: rnd(0, Math.PI * 2),
-      });
-    }
-    SOUND[weapon]();
-    if (navigator.vibrate) navigator.vibrate(weapon === 'juk' ? 45 : 25);
-    const s = document.createElement('div');
-    s.className = 'shout'; s.textContent = SHOUTS[Math.floor(Math.random() * SHOUTS.length)];
-    s.style.left = cx + 'px'; s.style.top = (cy - 40) + 'px';
-    app.appendChild(s); setTimeout(() => s.remove(), 950);
-    S.aek();
-    count++; localStorage.setItem('sseok.spray', count); $('cnt').textContent = pad(count);
-    $('hint').style.opacity = 0;
-  }
-
-  function blob(ctx, x, y, r, rot) {
-    const k = 14, pts = [];
-    for (let i = 0; i < k; i++) { const a = rot + i / k * Math.PI * 2; const rr = r * rnd(.62, 1.18); pts.push([x + Math.cos(a) * rr, y + Math.sin(a) * rr]); }
-    ctx.beginPath();
-    for (let i = 0; i < k; i++) {
-      const p = pts[i], q = pts[(i + 1) % k];
-      const mx = (p[0] + q[0]) / 2, my = (p[1] + q[1]) / 2;
-      if (i === 0) ctx.moveTo(mx, my); else ctx.quadraticCurveTo(p[0], p[1], mx, my);
-    }
-    const p = pts[0], q = pts[1];
-    ctx.quadraticCurveTo(p[0], p[1], (p[0] + q[0]) / 2, (p[1] + q[1]) / 2);
-    ctx.fill();
-  }
-
-  function land(p) {
-    const x = p.x1, y = p.y1;
-    if (p.kind === 'salt') {
-      sctx.fillStyle = 'rgba(0,0,0,.35)'; sctx.fillRect(x + 1, y + 1, p.size, p.size);
-      sctx.fillStyle = '#FFFFFF'; sctx.fillRect(x, y, p.size, p.size);
-    } else if (p.kind === 'bean') {
-      if (Math.random() < .35) bean(sctx, x, y, p.size, p.rot);
-      else falls.push({ x, y, vx: rnd(-60, 60), vy: rnd(-160, -40), size: p.size, rot: p.rot, vr: rnd(-8, 8) });
-    } else {
-      sctx.fillStyle = '#5A0F14';
-      blob(sctx, x, y, p.big ? p.size : p.size * .8, p.rot);
-      if (p.big) {
-        sctx.fillStyle = '#7A1A1E'; blob(sctx, x - p.size * .15, y - p.size * .2, p.size * .45, p.rot + 1);
-        sctx.fillStyle = '#F5EEDC';
-        for (let i = 0; i < 3; i++) { sctx.beginPath(); sctx.arc(x + rnd(-p.size * .5, p.size * .5), y + rnd(-p.size * .4, p.size * .4), rnd(4, 7), 0, 7); sctx.fill(); }
-        for (let i = 0; i < 3; i++) drips.push({ x: x + rnd(-p.size * .6, p.size * .6), y: y + p.size * .5, len: 0, max: rnd(30, 110), w: rnd(4, 8) });
-      }
-    }
-  }
-  function bean(ctx, x, y, s, rot) {
-    ctx.save(); ctx.translate(x, y); ctx.rotate(rot);
-    ctx.fillStyle = '#1A1A1A'; ctx.beginPath(); ctx.ellipse(0, 0, s + 1.5, s * .75 + 1.5, 0, 0, 7); ctx.fill();
-    ctx.fillStyle = '#7A1A1E'; ctx.beginPath(); ctx.ellipse(0, 0, s, s * .75, 0, 0, 7); ctx.fill();
-    ctx.fillStyle = '#F5EEDC'; ctx.fillRect(-s * .4, -s * .15, s * .5, 1.6);
-    ctx.restore();
-  }
-
-  let lastT = performance.now();
-  function frame(now) {
-    const dt = Math.min(.05, (now - lastT) / 1000); lastT = now;
-    fctx.clearRect(0, 0, W, H);
-    for (let i = parts.length - 1; i >= 0; i--) {
-      const p = parts[i];
-      p.t += dt / p.dur;
-      if (p.t < 0) continue;
-      if (p.t >= 1) { land(p); parts.splice(i, 1); continue; }
-      const e = p.t;
-      const x = p.x0 + (p.x1 - p.x0) * e;
-      const y = p.y0 + (p.y1 - p.y0) * e - Math.sin(Math.PI * e) * p.arc;
-      const sc = 2.6 - 1.6 * e; // 가까이서 크게 → 멀어지며 작게
-      if (p.kind === 'salt') { fctx.fillStyle = '#fff'; fctx.fillRect(x, y, p.size * sc, p.size * sc); }
-      else if (p.kind === 'bean') bean(fctx, x, y, p.size * sc, p.rot + e * 6);
-      else { fctx.fillStyle = '#5A0F14'; fctx.beginPath(); fctx.arc(x, y, (p.big ? p.size * .55 : p.size * .6) * sc, 0, 7); fctx.fill(); }
-    }
-    for (let i = falls.length - 1; i >= 0; i--) {
-      const b = falls[i];
-      b.vy += 900 * dt; b.x += b.vx * dt; b.y += b.vy * dt; b.rot += b.vr * dt;
-      bean(fctx, b.x, b.y, b.size, b.rot);
-      if (b.y > H + 20) falls.splice(i, 1);
-    }
-    sctx.fillStyle = '#5A0F14';
-    for (let i = drips.length - 1; i >= 0; i--) {
-      const d = drips[i];
-      const step = 40 * dt * (1 - d.len / d.max) + 4 * dt;
-      d.len += step;
-      sctx.beginPath(); sctx.arc(d.x, d.y + d.len, d.w * (1 - d.len / d.max * .5), 0, 7); sctx.fill();
-      if (d.len >= d.max) drips.splice(i, 1);
-    }
-    requestAnimationFrame(frame);
-  }
-  requestAnimationFrame(frame);
-
-  // ── 흔들기 감지 ──
-  let lastShake = 0;
-  function onMotion(e) {
-    let m;
-    const a = e.acceleration;
-    if (a && a.x != null) m = Math.hypot(a.x, a.y, a.z);
-    else { const g = e.accelerationIncludingGravity; if (!g || g.x == null) return; m = Math.abs(Math.hypot(g.x, g.y, g.z) - 9.8); }
-    const now = performance.now();
-    if (m > 13 && now - lastShake > 280) { lastShake = now; burst(Math.min(1, (m - 13) / 15)); }
-  }
-
-  // ── 카메라 ──
-  async function camOn() {
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('nocam');
-    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
-    video.srcObject = stream;
-    await video.play().catch(() => {});
-  }
-  function camOff() { if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; } }
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) camOff();
-    else if (wantCam && started) camOn().catch(() => {});
-  });
-
-  async function begin(useCam) {
-    audio();
-    // 아이폰은 흔들기 감지에 따로 허락이 필요해요 (버튼을 누른 순간에만 물을 수 있음)
-    let motionOk = true;
-    if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
-      try { motionOk = (await DeviceMotionEvent.requestPermission()) === 'granted'; } catch (e) { motionOk = false; }
-    }
-    if (motionOk) addEventListener('devicemotion', onMotion);
-    wantCam = useCam;
-    if (useCam) {
-      try { await camOn(); }
-      catch (e) { wantCam = false; toast('카메라를 못 켰어요. 브라우저 설정에서 카메라를 허용하면 돼요. 지금은 화면을 눌러 뿌려요.'); }
-    }
-    if (!motionOk) toast('흔들기를 허락하지 않아서 화면을 눌러 뿌려요.');
-    started = true;
-    $('gate').hidden = true;
-  }
-  $('start').addEventListener('click', () => begin(true));
-  $('nocam').addEventListener('click', () => begin(false));
-
-  // 화면 누르기 = 그 자리에 뿌리기 (흔들기가 안 될 때, PC 테스트용)
-  app.addEventListener('pointerdown', (e) => {
-    if (!started || e.target.closest('button, .top, .tools')) return;
-    const r = app.getBoundingClientRect();
-    burst(.6, e.clientX - r.left, e.clientY - r.top);
-  });
-
-  document.querySelectorAll('.tool').forEach((b) => b.addEventListener('click', () => {
-    weapon = b.dataset.w;
-    document.querySelectorAll('.tool').forEach((o) => o.setAttribute('aria-pressed', String(o === b)));
-  }));
-
-  $('wipe').addEventListener('click', () => { sctx.clearRect(0, 0, W, H); drips.length = 0; });
-
-  // ── 찰칵: 카메라 화면 + 뿌린 자국을 한 장으로 ──
-  $('snap').addEventListener('click', () => {
-    const out = document.createElement('canvas');
-    out.width = W * DPR; out.height = H * DPR;
-    const o = out.getContext('2d');
-    o.fillStyle = '#1E4D45'; o.fillRect(0, 0, out.width, out.height);
-    if (stream && video.videoWidth) {
-      const vr = video.videoWidth / video.videoHeight, cr = W / H;
-      let sw = video.videoWidth, sh = video.videoHeight, sx = 0, sy = 0;
-      if (vr > cr) { sw = sh * cr; sx = (video.videoWidth - sw) / 2; } else { sh = sw / cr; sy = (video.videoHeight - sh) / 2; }
-      o.drawImage(video, sx, sy, sw, sh, 0, 0, out.width, out.height);
-    }
-    o.drawImage(stainC, 0, 0);
-    o.setTransform(DPR, 0, 0, DPR, 0, 0);
-    o.font = "900 22px 'Noto Sans KR', sans-serif";
-    o.fillStyle = '#1A1A1A'; o.fillText('썩 물렀거라', 18, H - 22);
-    o.fillStyle = '#F2C230'; o.fillText('썩 물렀거라', 16, H - 24);
-    out.toBlob(async (blob) => {
-      if (!blob) return;
-      const file = new File([blob], '썩물렀거라.jpg', { type: 'image/jpeg' });
-      if (navigator.canShare && navigator.canShare({ files: [file] })) {
-        try { await navigator.share({ files: [file] }); return; } catch (e) { if (e.name === 'AbortError') return; }
-      }
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob); a.download = file.name; a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 3000);
-      toast('사진을 저장했어요.');
-    }, 'image/jpeg', .9);
-  });
+  g.setAttribute('color', new THREE.BufferAttribute(c, 3));
+  return g;
 })();
+const beanMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3 });
+const saltMat = new THREE.MeshStandardMaterial({ color: '#FFFFFF', roughness: 0.35, emissive: '#9A9A9A', emissiveIntensity: 0.35 });
+const jukMat = new THREE.MeshStandardMaterial({ color: '#5A0F14', roughness: 0.16 });
+const ricecake = new THREE.MeshStandardMaterial({ color: '#F3EAD8', roughness: 0.45 });
+
+const fills = {};
+{
+  const salt = new THREE.Group();
+  const heap = new THREE.Mesh(new THREE.ConeGeometry(0.098, 0.04, 28), new THREE.MeshStandardMaterial({ color: '#F7F7F4', roughness: 0.9 }));
+  heap.position.y = 0.084; salt.add(heap);
+  const cub = new THREE.BoxGeometry(1, 1, 1);
+  for (let i = 0; i < 40; i++) {
+    const m = new THREE.Mesh(cub, saltMat), a = rnd(0, 6.28), r = Math.sqrt(Math.random()) * 0.09;
+    m.scale.setScalar(rnd(0.006, 0.011)); m.position.set(Math.cos(a) * r, 0.084 + 0.02 * (1 - r / 0.098), Math.sin(a) * r);
+    m.rotation.set(rnd(0, 3), rnd(0, 3), rnd(0, 3)); salt.add(m);
+  }
+  const bean = new THREE.Group();
+  const bed = new THREE.Mesh(new THREE.CircleGeometry(0.096, 28), new THREE.MeshStandardMaterial({ color: '#3A0A0C', roughness: 0.6 }));
+  bed.rotation.x = -Math.PI / 2; bed.position.y = 0.066; bean.add(bed);
+  for (let i = 0; i < 34; i++) {
+    const m = new THREE.Mesh(beanGeo, beanMat), a = rnd(0, 6.28), r = Math.sqrt(Math.random()) * 0.085;
+    m.scale.setScalar(0.012); m.position.set(Math.cos(a) * r, 0.072 + rnd(0, 0.006), Math.sin(a) * r);
+    m.rotation.set(rnd(0, 3), rnd(0, 3), rnd(0, 3)); bean.add(m);
+  }
+  const juk = new THREE.Group();
+  const top = new THREE.Mesh(new THREE.CircleGeometry(0.1, 32), jukMat);
+  top.rotation.x = -Math.PI / 2; top.position.y = 0.074; juk.add(top);
+  for (const [x, z] of [[-0.03, 0.02], [0.03, 0.03], [0.005, -0.035]]) {
+    const b = new THREE.Mesh(new THREE.SphereGeometry(0.016, 14, 10), ricecake); b.position.set(x, 0.074, z); juk.add(b);
+  }
+  Object.assign(fills, { salt, bean, juk });
+  Object.values(fills).forEach((g) => holder.add(g));
+}
+function setWeapon(w) { weapon = w; Object.entries(fills).forEach(([k, g]) => (g.visible = k === w)); }
+setWeapon('salt');
+
+// 오른손이 사발 오른쪽 가장자리를 쥠
+{
+  const f = gripFrame(V(0.108, 0.08, 0.01), V(1, 0, 0.1), V(0, 1, 0));
+  f.add(makeArm({ dir: toFrame(f, V(0.5, -0.5, 0.75)), thick: 0.012, size: 0.78 }));
+  holder.add(f);
+}
+
+// ── 들고 있기 / 휙 뿌리기 ──
+let flick = -1, pending = null, bob = 0;
+const sway = V(0, 0, 0), swayTo = V(0, 0, 0), rx = new THREE.Quaternion(), XA = V(1, 0, 0);
+st.onFrame((dt) => {
+  bob += dt;
+  sway.lerp(swayTo, 1 - Math.exp(-dt * 10)); swayTo.multiplyScalar(Math.exp(-dt * 4));
+  let k = 0;
+  if (flick >= 0) {
+    flick += dt / 0.34;
+    k = Math.sin(Math.PI * Math.min(1, flick));
+    if (pending && flick > 0.38) { spawn(pending.c, pending.power); pending = null; }
+    if (flick >= 1) flick = -1;
+  }
+  holder.position.copy(HOLD).add(sway);
+  holder.position.y += Math.sin(bob * 1.6) * 0.006 + 0.07 * k;
+  holder.position.z -= 0.1 * k;
+  holder.quaternion.setFromAxisAngle(XA, TILT - 1.5 * k + sway.y * 2);
+  holder.rotateZ(-sway.x * 2);
+});
+
+// ── 날아가는 알갱이들 (한 번에 그리기) ──
+const CAP = { salt: 3200, bean: 900, drop: 300 };
+const IM = {
+  salt: new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), saltMat, CAP.salt),
+  bean: new THREE.InstancedMesh(beanGeo, beanMat, CAP.bean),
+  drop: new THREE.InstancedMesh(new THREE.SphereGeometry(1, 12, 8), jukMat, CAP.drop),
+};
+Object.values(IM).forEach((m) => { m.count = 0; m.frustumCulled = false; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); st.scene.add(m); });
+let parts = [];
+const dummy = new THREE.Object3D(), qa = new THREE.Quaternion(), ax = V(0, 0, 0);
+
+function spawn(c, power) {
+  const mouth = holder.localToWorld(V(0, 0.09, 0));
+  const n = weapon === 'salt' ? Math.round(30 + 45 * power) : weapon === 'bean' ? Math.round(10 + 12 * power) : Math.round(6 + 6 * power);
+  const spread = weapon === 'salt' ? 0.5 : weapon === 'bean' ? 0.38 : 0.3;
+  for (let i = 0; i < n; i++) {
+    const kind = weapon === 'juk' ? 'drop' : weapon;
+    const big = weapon === 'juk' && i === 0;
+    const T = big ? c.clone() : c.clone().add(V(rnd(-1, 1) * spread, rnd(-1, 1) * spread * 0.8, 0));
+    const p = mouth.clone().add(V(rnd(-0.03, 0.03), rnd(-0.01, 0.02), rnd(-0.03, 0.03)));
+    const tt = rnd(0.3, 0.42);
+    const v = T.clone().sub(p).divideScalar(tt); v.y += 0.5 * G * tt;
+    parts.push({
+      kind, big, p, v, T, mode: 'fly', power,
+      s: kind === 'salt' ? rnd(0.012, 0.022) : kind === 'bean' ? rnd(0.026, 0.034) : big ? 0.075 : rnd(0.025, 0.045),
+      q: new THREE.Quaternion().setFromEuler(new THREE.Euler(rnd(0, 6), rnd(0, 6), rnd(0, 6))),
+      w: V(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).normalize().multiplyScalar(rnd(6, 16)),
+    });
+  }
+}
+
+function land(o) {
+  o.p.z = PLANE + rnd(0.002, 0.012);
+  if (o.kind === 'salt') {
+    if (Math.random() < 0.85) { o.mode = 'stuck'; return; }
+    o.mode = 'fall'; o.v.set(rnd(-0.3, 0.3), rnd(0, 0.5), rnd(0.2, 0.5));
+  } else if (o.kind === 'bean') {
+    if (Math.random() < 0.35) { o.mode = 'stuck'; return; }
+    o.mode = 'fall'; o.v.set(rnd(-0.8, 0.8), rnd(0.5, 1.6), rnd(0.4, 1));
+    S.noise(.03, 2600, 'bandpass', .5);
+  } else {
+    o.mode = 'dead';
+    splat(o.p, o.big ? 0.2 + 0.14 * o.power : o.s * 1.2, o.big);
+  }
+}
+
+// ── 팥죽 철퍽: 동글동글 울퉁불퉁한 덩어리 + 새알심 + 흘러내림 ──
+const splats = [], drips = [];
+let layer = 0;
+function blobShape(r) {
+  const k = 14, pts = [];
+  for (let i = 0; i < k; i++) { const a = i / k * Math.PI * 2; const rr = r * rnd(0.65, 1.15); pts.push([Math.cos(a) * rr, Math.sin(a) * rr]); }
+  const s = new THREE.Shape();
+  for (let i = 0; i <= k; i++) {
+    const p = pts[i % k], q = pts[(i + 1) % k], mx = (p[0] + q[0]) / 2, my = (p[1] + q[1]) / 2;
+    if (i === 0) s.moveTo(mx, my); else s.quadraticCurveTo(p[0], p[1], mx, my);
+  }
+  return s;
+}
+function splat(at, r, big) {
+  const g = new THREE.ExtrudeGeometry(blobShape(r), { depth: r * 0.06, bevelEnabled: true, bevelThickness: r * 0.1, bevelSize: r * 0.08, bevelSegments: 3, curveSegments: 4 });
+  const m = new THREE.Mesh(g, jukMat);
+  layer = (layer + 1) % 400;
+  m.position.set(at.x, at.y, PLANE + 0.004 + layer * 0.00005);
+  m.rotation.z = rnd(0, 6.28);
+  st.scene.add(m); splats.push(m);
+  if (big) {
+    for (let i = 0; i < 3; i++) {
+      const b = new THREE.Mesh(new THREE.SphereGeometry(rnd(0.025, 0.035), 14, 10), ricecake);
+      b.position.set(rnd(-r, r) * 0.5, rnd(-r, r) * 0.45, r * 0.12); m.add(b);
+    }
+    for (let i = 0; i < 3; i++) {
+      const w = rnd(0.012, 0.022);
+      const d = new THREE.Group();
+      const stem = new THREE.Mesh(new THREE.CylinderGeometry(w, w * 0.8, 1, 10).translate(0, -0.5, 0), jukMat);
+      const bead = new THREE.Mesh(new THREE.SphereGeometry(w * 1.25, 10, 8), jukMat);
+      d.add(stem, bead);
+      d.position.set(at.x + rnd(-r, r) * 0.6, at.y - r * rnd(0.3, 0.6), m.position.z + 0.01);
+      st.scene.add(d);
+      drips.push({ d, stem, bead, len: 0.001, max: rnd(0.12, 0.42) });
+    }
+    S.noise(.3, 450, 'lowpass', 1.1);
+  }
+  while (splats.length > 80) { const o = splats.shift(); st.scene.remove(o); o.geometry.dispose(); }
+}
+
+st.onFrame((dt) => {
+  for (const o of parts) {
+    if (o.mode === 'stuck' || o.mode === 'dead') continue;
+    o.v.y -= G * dt; o.p.addScaledVector(o.v, dt);
+    const wl = o.w.length(); qa.setFromAxisAngle(ax.copy(o.w).divideScalar(wl), wl * dt); o.q.premultiply(qa);
+    if (o.mode === 'fly' && o.p.z <= PLANE) land(o);
+    else if (o.mode === 'fall' && o.p.y < -2.6) o.mode = 'dead';
+  }
+  parts = parts.filter((o) => o.mode !== 'dead');
+  // 붙어 있는 게 너무 많으면 오래된 것부터 정리
+  let stuck = 0; for (const o of parts) if (o.mode === 'stuck') stuck++;
+  if (stuck > 2600) { let cut = stuck - 2600; parts = parts.filter((o) => !(o.mode === 'stuck' && cut-- > 0)); }
+  const idx = { salt: 0, bean: 0, drop: 0 };
+  for (const o of parts) {
+    const im = IM[o.kind], i = idx[o.kind];
+    if (i >= CAP[o.kind]) continue;
+    dummy.position.copy(o.p); dummy.quaternion.copy(o.q); dummy.scale.setScalar(o.s);
+    dummy.updateMatrix(); im.setMatrixAt(i, dummy.matrix); idx[o.kind]++;
+  }
+  for (const k in IM) { IM[k].count = idx[k]; IM[k].instanceMatrix.needsUpdate = true; }
+  for (let i = drips.length - 1; i >= 0; i--) {
+    const d = drips[i];
+    d.len += (0.09 * (1 - d.len / d.max) + 0.01) * dt;
+    d.stem.scale.y = d.len; d.bead.position.y = -d.len;
+    if (d.len >= d.max) drips.splice(i, 1);
+  }
+});
+
+// ── 뿌리기 ──
+const SHOUTS = ['썩 물렀거라!', '훠이 훠이!', '냉큼 꺼져라!', '썩 나가거라!', '저리 가라!'];
+const SOUND = {
+  salt: () => S.noise(.35, 5200, 'highpass', .35, .12),
+  bean: () => { for (let i = 0; i < 7; i++) S.noise(.03, 2600, 'bandpass', .9, .3 + i * .03 + Math.random() * .02); },
+  juk: () => S.noise(.2, 700, 'bandpass', .3, .1),
+};
+const planeZ = new THREE.Plane(V(0, 0, 1), -PLANE);
+function burst(power, ev) {
+  if (flick >= 0) return;
+  let c = null;
+  if (ev) { const hp = V(0, 0, 0); if (st.ray(ev).ray.intersectPlane(planeZ, hp)) c = hp; }
+  if (!c) c = V(rnd(-0.35, 0.35), rnd(-0.05, 0.4), PLANE);
+  flick = 0; pending = { c, power };
+  SOUND[weapon]();
+  S.vib(weapon === 'juk' ? 45 : 25);
+  const sp = st.toScreen(c);
+  S.shout(app, sp.x, sp.y - 40, S.pick(SHOUTS));
+  S.aek();
+  count++; localStorage.setItem('sseok.spray', count); $('cnt').textContent = S.pad(count);
+  $('hint').style.opacity = 0;
+}
+
+// ── 흔들기 감지 ──
+let lastShake = 0;
+function onMotion(e) {
+  let m, x = 0, y = 0;
+  const a = e.acceleration;
+  if (a && a.x != null) { m = Math.hypot(a.x, a.y, a.z); x = a.x; y = a.y; }
+  else { const g = e.accelerationIncludingGravity; if (!g || g.x == null) return; m = Math.abs(Math.hypot(g.x, g.y, g.z) - 9.8); }
+  swayTo.x = THREE.MathUtils.clamp(swayTo.x + x * 0.002, -0.05, 0.05); swayTo.y = THREE.MathUtils.clamp(swayTo.y + y * 0.002, -0.05, 0.05);
+  const now = performance.now();
+  if (m > 13 && now - lastShake > 380) { lastShake = now; burst(Math.min(1, (m - 13) / 15)); }
+}
+
+// ── 카메라 ──
+async function camOn() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('nocam');
+  stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+  video.srcObject = stream;
+  await video.play().catch(() => {});
+  backdrop.visible = false;
+}
+function camOff() { if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; } backdrop.visible = true; }
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) camOff();
+  else if (wantCam && started) camOn().catch(() => {});
+});
+
+async function begin(useCam) {
+  S.audio();
+  // 아이폰은 흔들기 감지에 따로 허락이 필요해요 (버튼을 누른 순간에만 물을 수 있음)
+  let motionOk = true;
+  if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
+    try { motionOk = (await DeviceMotionEvent.requestPermission()) === 'granted'; } catch (e) { motionOk = false; }
+  }
+  if (motionOk) addEventListener('devicemotion', onMotion);
+  wantCam = useCam;
+  if (useCam) {
+    try { await camOn(); }
+    catch (e) { wantCam = false; toast('카메라를 못 켰어요. 브라우저 설정에서 카메라를 허용하면 돼요. 지금은 화면을 눌러 뿌려요.'); }
+  }
+  if (!motionOk) toast('흔들기를 허락하지 않아서 화면을 눌러 뿌려요.');
+  started = true;
+  $('gate').hidden = true;
+}
+$('start').addEventListener('click', () => begin(true));
+$('nocam').addEventListener('click', () => begin(false));
+
+// 화면 누르기 = 그 자리에 뿌리기 (흔들기가 안 될 때, 컴퓨터)
+app.addEventListener('pointerdown', (e) => {
+  if (!started || e.target.closest('button, a, .top, .tools')) return;
+  S.audio();
+  burst(.6, e);
+});
+
+document.querySelectorAll('.tool').forEach((b) => b.addEventListener('click', () => {
+  setWeapon(b.dataset.w);
+  document.querySelectorAll('.tool').forEach((o) => o.setAttribute('aria-pressed', String(o === b)));
+}));
+
+$('wipe').addEventListener('click', () => {
+  parts = parts.filter((o) => o.mode === 'fly');
+  splats.forEach((m) => { st.scene.remove(m); m.geometry.dispose(); }); splats.length = 0;
+  drips.forEach((d) => st.scene.remove(d.d)); drips.length = 0;
+});
+
+// ── 찰칵: 카메라 화면 + 뿌린 것을 한 장으로 ──
+$('snap').addEventListener('click', () => {
+  const W = app.clientWidth, H = app.clientHeight, DPR = Math.min(2, devicePixelRatio || 1);
+  const out = document.createElement('canvas');
+  out.width = W * DPR; out.height = H * DPR;
+  const o = out.getContext('2d');
+  o.fillStyle = '#1E4D45'; o.fillRect(0, 0, out.width, out.height);
+  if (stream && video.videoWidth) {
+    const vr = video.videoWidth / video.videoHeight, cr = W / H;
+    let sw = video.videoWidth, sh = video.videoHeight, sx = 0, sy = 0;
+    if (vr > cr) { sw = sh * cr; sx = (video.videoWidth - sw) / 2; } else { sh = sw / cr; sy = (video.videoHeight - sh) / 2; }
+    o.drawImage(video, sx, sy, sw, sh, 0, 0, out.width, out.height);
+  }
+  st.renderer.render(st.scene, st.camera); // 바로 다음에 복사해야 그림이 남아 있음
+  o.drawImage(st.canvas, 0, 0, out.width, out.height);
+  o.setTransform(DPR, 0, 0, DPR, 0, 0);
+  o.font = "900 22px 'Noto Sans KR', sans-serif";
+  o.fillStyle = '#1A1A1A'; o.fillText('썩 물렀거라', 18, H - 22);
+  o.fillStyle = '#F2C230'; o.fillText('썩 물렀거라', 16, H - 24);
+  out.toBlob(async (blob) => {
+    if (!blob) return;
+    const file = new File([blob], '썩물렀거라.jpg', { type: 'image/jpeg' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file] }); return; } catch (e) { if (e.name === 'AbortError') return; }
+    }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = file.name; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+    toast('사진을 저장했어요.');
+  }, 'image/jpeg', .9);
+});
+
+try { st.renderer.compile(st.scene, st.camera); } catch (e) {}
+// 화면 확인용: ?play 카드 없이 시작, &w=bean|juk 무기, &testhit 세 번 뿌림
+const qs = new URLSearchParams(location.search);
+if (qs.has('play')) { started = true; $('gate').hidden = true; }
+if (qs.get('w')) setWeapon(qs.get('w'));
+if (qs.has('testhit')) {
+  setTimeout(() => {
+    [V(-0.3, 0.3, PLANE), V(0.25, 0.05, PLANE), V(0, -0.4, PLANE)].forEach((c) => spawn(c, 0.8));
+    parts.forEach((o) => { o.p.copy(o.T); land(o); if (o.mode === 'fall') o.mode = 'dead'; });
+  }, 300);
+}
 </script>
 </body>
 </html>

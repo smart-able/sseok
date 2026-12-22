@@ -9,8 +9,6 @@
 <style>
   .foot { flex-shrink: 0; padding: 14px 18px calc(16px + env(safe-area-inset-bottom)); text-align: center; font-size: 14px; font-weight: 700; color: #CFE0D6; }
   .err { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 30px; text-align: center; font-size: 15px; font-weight: 700; }
-  .ask { position: absolute; inset: 0; display: flex; align-items: flex-end; justify-content: center; padding: 0 24px 40px; z-index: 5; }
-  .ask .btn { width: 100%; max-width: 320px; }
 </style>
 <script type="importmap">{ "imports": { "three": "./vendor/three.module.js" } }</script>
 </head>
@@ -24,13 +22,12 @@
   <div class="band" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
   <main class="stage" id="stage" aria-label="손에 든 접시. 폰을 세게 흔들면 벽에 던져 깨요">
     <div class="hint" id="hint">폰을 세게 흔들어 던져요</div>
-    <div class="ask" id="ask" hidden><button class="btn" id="askBtn">접시 들기</button></div>
   </main>
   <div class="foot">짜증 이름이 적힌 접시를 깨면 그 짜증도 같이 깨져요</div>
 </div>
 <script src="common.js"></script>
 <script type="module">
-import { THREE, createStage, body, rnd, FONT } from './scene3d.js';
+import { THREE, createStage, body, rnd, FONT, makeArm, gripFrame, toFrame } from './scene3d.js';
 
 const host = document.getElementById('stage');
 const cntEl = document.getElementById('cnt');
@@ -52,6 +49,11 @@ st.key.target.position.set(0, 0.8, 0.6);
 st.scene.add(st.key.target);
 Object.assign(st.key.shadow.camera, { left: -2.2, right: 2.2, top: 2.2, bottom: -2.2 });
 st.key.shadow.camera.updateProjectionMatrix();
+st.scene.environmentIntensity = 0.22;
+// 내 뒤에서 비추는 부드러운 빛 (손에 든 접시 앞면이 어둡지 않게)
+const fill = new THREE.DirectionalLight('#FFF1DC', 1.5);
+fill.position.set(-2.4, 3.4, 3.2); fill.target.position.set(0, 1, 1.4);
+st.scene.add(fill, fill.target);
 
 const LABELS = ['잔소리', '야근', '월요일', '마감', '지옥철', '단톡방', '숙제', '진상', '보고서', '다이어트'];
 const RINGS = ['#1D3F7A', '#1D4E89', '#2C5F8A', '#9E1F1A'];
@@ -165,7 +167,7 @@ function plateTexture(label, ring) {
   }
   const fs = label.length > 3 ? 0.42 * s : 0.56 * s;
   x.font = `900 ${fs}px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle';
-  x.fillStyle = ring; x.globalAlpha = 0.92;
+  x.fillStyle = ring; x.globalAlpha = 1;
   x.fillText(label, m, m + fs * 0.06);
   x.globalAlpha = 1;
   const t = new THREE.CanvasTexture(c);
@@ -185,18 +187,43 @@ const plateGeo = (() => {
   g.computeVertexNormals();
   return g;
 })();
-const porcelain = (map) => new THREE.MeshStandardMaterial({ map, color: '#FFFFFF', roughness: 0.12, side: THREE.DoubleSide });
+const porcelain = (map) => new THREE.MeshStandardMaterial({ map, color: '#FFFFFF', roughness: 0.32, side: THREE.DoubleSide });
 const edgeMat = new THREE.MeshStandardMaterial({ color: '#F4F1E8', roughness: 0.55 });
 
-// ── 손에 든 접시 → 던지기 → 벽에 쾅 ──
+// ── 손에 든 접시 (1인칭: 오른손이 접시 가장자리를 쥐고 있음) → 던지기 → 벽에 쾅 ──
 const Y = new THREE.Vector3(0, 1, 0);
-const HAND = new THREE.Vector3(0, 1.06, 1.55);
+const HAND = new THREE.Vector3(0.03, 1.03, 1.6);
 const handQ = new THREE.Quaternion().setFromUnitVectors(Y, EYE.clone().sub(HAND).normalize()); // 접시 앞면이 나를 봄
 const wallQ = new THREE.Quaternion().setFromUnitVectors(Y, new THREE.Vector3(0, 0, 1));
 
-let plate = null, tex = null, state = 'none', t = 0, fly = null;
+// holder = 손 + 접시를 같이 움직이는 틀 (틀의 Y = 접시 앞면, X = 화면 오른쪽, Z = 화면 아래)
+const holder = new THREE.Group();
+holder.quaternion.copy(handQ);
+st.scene.add(holder);
+{
+  const a = 0.62, Rw = 1.47 * PS;
+  const f = gripFrame(new THREE.Vector3(Math.cos(a) * Rw, 0.27 * PS, Math.sin(a) * Rw), new THREE.Vector3(Math.cos(a), 0, Math.sin(a)), Y);
+  const arm = makeArm({ dir: toFrame(f, new THREE.Vector3(0.55, 0.5, 0.75)), thick: 0.016, size: 1.05 });
+  arm.traverse((m) => { m.castShadow = false; });
+  f.add(arm);
+  holder.add(f);
+}
+
+let plate = null, tex = null, state = 'none', t = 0, fly = null, flying = false, ft = 0;
 const sway = new THREE.Vector3(), swayTo = new THREE.Vector3();
-const tq = new THREE.Quaternion(), spinQ = new THREE.Quaternion();
+const tq = new THREE.Quaternion(), spinQ = new THREE.Quaternion(), rq = new THREE.Quaternion();
+const POSE = {
+  hold: [new THREE.Vector3(0, 0, 0), 0],
+  wind: [new THREE.Vector3(0.12, -0.08, 0.28), -0.45],
+  swing: [new THREE.Vector3(-0.04, 0.14, -0.38), 0.3],
+  down: [new THREE.Vector3(0.2, -0.95, 0.15), 0.4],
+};
+const pa = new THREE.Vector3(), pb = new THREE.Vector3();
+function pose(from, to, k) {
+  pa.copy(POSE[from][0]).lerp(POSE[to][0], k);
+  holder.position.copy(HAND).add(pa).add(sway);
+  holder.quaternion.copy(handQ).multiply(rq.setFromAxisAngle(new THREE.Vector3(1, 0, 0), POSE[from][1] + (POSE[to][1] - POSE[from][1]) * k));
+}
 
 function newPlate() {
   const label = S.pick(LABELS), ring = S.pick(RINGS);
@@ -205,55 +232,67 @@ function newPlate() {
   plate = new THREE.Mesh(plateGeo, porcelain(tex));
   plate.castShadow = true; plate.receiveShadow = true;
   plate.scale.setScalar(PS);
-  plate.quaternion.copy(handQ);
-  plate.position.copy(HAND).add(new THREE.Vector3(0, -0.9, 0));
-  st.scene.add(plate);
+  holder.add(plate);
   state = 'rise'; t = 0;
 }
 
+const ease = (k) => 1 - (1 - k) ** 3;
 st.onFrame((dt) => {
-  if (!plate) return;
   t += dt;
+  sway.lerp(swayTo, 1 - Math.exp(-dt * 10)); swayTo.multiplyScalar(Math.exp(-dt * 4));
   if (state === 'rise') {
-    const k = Math.min(1, t / 0.35), e = 1 - (1 - k) ** 3;
-    plate.position.copy(HAND).add(new THREE.Vector3(0, -0.9 * (1 - e), 0));
+    const k = Math.min(1, t / 0.4); pose('down', 'hold', ease(k));
     if (k >= 1) { state = 'hold'; t = 0; }
   } else if (state === 'hold') {
-    // 들고 있을 때 살짝 흔들림 + 폰을 움직이면 따라 출렁
-    sway.lerp(swayTo, 1 - Math.exp(-dt * 10)); swayTo.multiplyScalar(Math.exp(-dt * 4));
-    plate.position.copy(HAND).add(sway);
-    plate.position.y += Math.sin(t * 1.7) * 0.012;
-    plate.quaternion.copy(handQ);
-    plate.rotateX(Math.sin(t * 1.3) * 0.03 + sway.y * 0.6); plate.rotateZ(sway.x * 0.6);
-  } else if (state === 'fly') {
-    const k = Math.min(1, t / fly.dur);
+    pose('hold', 'hold', 0);
+    holder.position.y += Math.sin(t * 1.7) * 0.01;
+    holder.rotateX(Math.sin(t * 1.3) * 0.025 + sway.y * 0.6); holder.rotateZ(-sway.x * 0.6);
+  } else if (state === 'wind') {
+    const k = Math.min(1, t / 0.13); pose('hold', 'wind', ease(k));
+    if (k >= 1) { state = 'swing'; t = 0; }
+  } else if (state === 'swing') {
+    const k = Math.min(1, t / 0.08); pose('wind', 'swing', k * k);
+    if (k >= 1) { release(); state = 'follow'; t = 0; }
+  } else if (state === 'follow') {
+    const k = Math.min(1, t / 0.4); pose('swing', 'down', k * k);
+    if (k >= 1) { state = 'none'; }
+  }
+  if (flying) {
+    ft += dt;
+    const k = Math.min(1, ft / fly.dur);
     const e = k * k * (3 - 2 * k) * 0.35 + k * 0.65;
     plate.position.lerpVectors(fly.from, fly.to, e);
     plate.position.y += Math.sin(Math.PI * k) * fly.arc;
     tq.slerpQuaternions(fly.q0, wallQ, Math.min(1, k * 1.25));
     spinQ.setFromAxisAngle(Y, fly.spin * k);
     plate.quaternion.copy(tq).multiply(spinQ);
-    if (k >= 1) smash();
+    if (k >= 1) { flying = false; smash(); }
   }
 });
 
 function onMove(ax, ay) { if (state === 'hold') { swayTo.x = THREE.MathUtils.clamp(swayTo.x + ax * 0.004, -0.12, 0.12); swayTo.y = THREE.MathUtils.clamp(swayTo.y + ay * 0.004, -0.1, 0.1); } }
 
-function throwPlate(power = 0.6, aimX = null) {
-  if (state !== 'hold') return;
+let aimX = null, power = 0.6;
+function throwPlate(pw = 0.6, ax = null) {
+  if (state !== 'hold' || !plate) return;
   S.audio();
+  power = pw; aimX = ax;
+  state = 'wind'; t = 0;
+  hint.style.opacity = 0;
+}
+function release() {
+  st.scene.attach(plate);
   const tx = aimX != null ? THREE.MathUtils.clamp(aimX, -0.5, 0.5) : rnd(-0.3, 0.3);
   fly = {
     from: plate.position.clone(),
     to: new THREE.Vector3(tx, rnd(1.3, 1.7), 0.012),
     q0: plate.quaternion.clone(),
-    dur: 0.42 - 0.14 * power,
-    arc: rnd(0.15, 0.3),
+    dur: 0.36 - 0.12 * power,
+    arc: rnd(0.12, 0.25),
     spin: (Math.random() < 0.5 ? -1 : 1) * rnd(5, 9),
   };
-  state = 'fly'; t = 0;
+  flying = true; ft = 0;
   S.noise(.25, 900, 'bandpass', .25); // 휙
-  hint.style.opacity = 0;
 }
 
 // ── 깨기: 맞은 자리에서 금이 퍼져 조각으로 ──
@@ -265,7 +304,6 @@ function circleHit(px, py, a) {
 }
 const lv = new THREE.Vector3(), dv = new THREE.Vector3();
 function smash() {
-  state = 'none';
   const map = tex; tex = null;
   const P = plate.position.clone(), Q = plate.quaternion.clone();
   st.scene.remove(plate); plate.material.dispose(); plate = null;
@@ -355,24 +393,24 @@ function onMotion(e) {
 function motionStart() { if (!motionOn) { motionOn = true; addEventListener('devicemotion', onMotion); } }
 
 const touch = matchMedia('(pointer: coarse)').matches;
-const ask = document.getElementById('ask');
+// 아이폰은 흔들기를 쓰려면 한 번 눌러서 허락받아야 해요 (그 첫 누름은 던지지 않음)
+let needAsk = touch && typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function';
 if (!touch) hint.textContent = '눌러서 벽에 던져요';
-else if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
-  // 아이폰은 흔들기를 쓰려면 버튼을 눌러 허락받아야 해요
-  ask.hidden = false;
-  document.getElementById('askBtn').addEventListener('click', async () => {
-    S.audio();
-    let ok = false;
-    try { ok = (await DeviceMotionEvent.requestPermission()) === 'granted'; } catch (e) {}
-    ask.hidden = true;
-    if (ok) motionStart();
-    else { hint.textContent = '화면을 눌러서 던져요'; S.toast('흔들기를 허락하지 않아서 화면을 눌러 던져요.'); }
-  });
-} else motionStart();
+else if (needAsk) hint.textContent = '화면을 한 번 누르고, 폰을 세게 흔들어요';
+else motionStart();
+
+async function askMotion() {
+  needAsk = false;
+  let ok = false;
+  try { ok = (await DeviceMotionEvent.requestPermission()) === 'granted'; } catch (e) {}
+  if (ok) { motionStart(); hint.textContent = '폰을 세게 흔들어 던져요'; }
+  else { hint.textContent = '화면을 눌러서 던져요'; S.toast('흔들기를 허락하지 않아서 화면을 눌러 던져요.'); }
+}
 
 // 누르기로도 던짐 (컴퓨터, 흔들기가 안 되는 폰). 누른 쪽으로 날아감
-st.canvas.addEventListener('pointerdown', (ev) => {
+st.canvas.addEventListener('click', (ev) => {
   S.audio();
+  if (needAsk) { askMotion(); return; }
   const rc = st.ray(ev), hp = new THREE.Vector3();
   const ok = rc.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), 0), hp);
   throwPlate(0.5, ok ? hp.x : null);
@@ -382,10 +420,12 @@ host.addEventListener('keydown', (ev) => { if (ev.key === ' ' || ev.key === 'Ent
 
 newPlate();
 try { st.renderer.compile(st.scene, st.camera); } catch (e) {}
-// 화면 확인용: ?testhit 이면 바로 던지고, 조각을 멈춰 둠
-if (new URLSearchParams(location.search).has('testhit')) {
+const qs = new URLSearchParams(location.search);
+// 화면 확인용: ?still 손에 든 모습, ?testhit 벽에 바로 깨고 조각을 멈춰 둠
+if (qs.has('still')) { state = 'hold'; pose('hold', 'hold', 0); }
+if (qs.has('testhit')) {
   setTimeout(() => {
-    plate.position.set(0.1, 1.5, 0.012); plate.quaternion.copy(wallQ); smash();
+    st.scene.attach(plate); plate.position.set(0.1, 1.5, 0.012); plate.quaternion.copy(wallQ); smash();
     st.bodies.forEach((b) => { b.life = 999; });
   }, 300);
 }

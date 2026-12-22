@@ -8,11 +8,8 @@
 <link rel="stylesheet" href="common.css">
 <style>
   .stage { overflow-y: auto; padding: 20px 20px calc(24px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 18px; }
-  .sun { width: 200px; height: 200px; margin: 0 auto; filter: drop-shadow(6px 6px 0 #0B1F1B); }
-  .sun .rays { transform-origin: 100px 100px; animation: spin 6s steps(12) infinite; }
-  @keyframes spin { to { transform: rotate(360deg); } }
-  .sun.fly { animation: fly .9s cubic-bezier(.5, -0.5, .5, 1.4) forwards; }
-  @keyframes fly { 50% { transform: translateY(-60px) scale(1.3) rotate(20deg); } to { transform: translateY(40px) scale(.9); } }
+  .sun { position: relative; flex-shrink: 0; height: 230px; margin: -20px -20px 0; overflow: hidden; }
+  .sun.out { overflow: visible; z-index: 5; }
   .big { margin: 0; font-family: var(--display); font-weight: 900; font-size: 40px; line-height: 1.08; letter-spacing: -0.03em; color: var(--hwang); text-align: center; }
   .txt { margin: 0; font-size: 15px; line-height: 1.6; text-align: center; }
   .field { display: flex; flex-direction: column; gap: 6px; }
@@ -26,6 +23,7 @@
   .card p { margin: 8px 0 0; font-size: 15px; font-weight: 500; }
   .note { margin: 0; padding-top: 12px; border-top: 1px solid #3C6E64; font-size: 13px; line-height: 1.6; color: #CFE0D6; }
 </style>
+<script type="importmap">{ "imports": { "three": "./vendor/three.module.js" } }</script>
 </head>
 <body>
 <div class="app">
@@ -37,18 +35,7 @@
   <div class="band" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
 
   <main class="stage">
-    <svg class="sun" id="sun" viewBox="0 0 200 200" role="img" aria-label="땀 흘리는 해">
-      <g class="rays" stroke="#1A1A1A" stroke-width="3" stroke-linejoin="round">
-        <path d="M100 4 l12 30 h-24z M100 196 l-12 -30 h24z M4 100 l30 -12 v24z M196 100 l-30 12 v-24z" fill="#C8102E"/>
-        <path d="M32 32 l30 12 l-18 18z M168 168 l-30 -12 l18 -18z M168 32 l-12 30 l-18 -18z M32 168 l12 -30 l18 18z" fill="#F2C230"/>
-      </g>
-      <circle cx="100" cy="100" r="58" fill="#F2C230" stroke="#1A1A1A" stroke-width="4"/>
-      <circle cx="74" cy="110" r="8" fill="#E8735F"/><circle cx="126" cy="110" r="8" fill="#E8735F"/>
-      <path d="M72 88 q8 -8 16 0 M112 88 q8 -8 16 0" fill="none" stroke="#1A1A1A" stroke-width="5" stroke-linecap="round"/>
-      <path d="M86 112 q14 16 28 0z" fill="#7A1020" stroke="#1A1A1A" stroke-width="3" stroke-linejoin="round"/>
-      <path d="M96 118 q4 14 10 0" fill="#E8735F" stroke="#1A1A1A" stroke-width="2.5"/>
-      <path d="M150 70 q10 14 0 20 q-10 -6 0 -20z M58 58 q8 11 0 16 q-8 -5 0 -16z" fill="#8FD3F0" stroke="#1A1A1A" stroke-width="2.5"/>
-    </svg>
+    <div class="sun" id="sun" role="img" aria-label="땀 흘리는 해"></div>
 
     <!-- 파는 쪽 -->
     <section id="sell">
@@ -83,9 +70,98 @@
   </main>
 </div>
 <script src="common.js"></script>
-<script>
-(() => {
+<script type="module">
+import { THREE, createStage, canvasTexture, rnd } from './scene3d.js';
+{
   const $ = (id) => document.getElementById(id);
+
+  // ── 3D 해: 땀 흘리는 동그란 해 + 빙글 도는 오방색 햇살 ──
+  const sun = (() => {
+    const host = $('sun');
+    let st;
+    try { st = createStage(host, { set: 'none', alpha: true, eye: new THREE.Vector3(0, 0, 7.5), look: new THREE.Vector3(0, 0, 0), fov: 30, shadows: false }); }
+    catch (e) { return { hop() {}, fly() {}, away() {}, reset() {} }; }
+    st.scene.environmentIntensity = 0.5;
+    st.key.position.set(-2, 3, 5); st.key.intensity = 2.2;
+    const face = canvasTexture(1024, 512, (x, w, h) => {
+      const g = x.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#FFD54A'); g.addColorStop(1, '#F2A51E');
+      x.fillStyle = g; x.fillRect(0, 0, w, h);
+      const cx = w * 0.25, cy = h * 0.52, k = 1.0;
+      // 볼
+      x.fillStyle = 'rgba(232,115,95,0.85)';
+      x.beginPath(); x.ellipse(cx - 70 * k, cy + 26, 26, 18, 0, 0, 7); x.fill();
+      x.beginPath(); x.ellipse(cx + 70 * k, cy + 26, 26, 18, 0, 0, 7); x.fill();
+      // 감은 눈 (힘들어서 질끈)
+      x.strokeStyle = '#1A1A1A'; x.lineWidth = 13; x.lineCap = 'round';
+      x.beginPath(); x.moveTo(cx - 84, cy - 28); x.lineTo(cx - 52, cy - 14); x.lineTo(cx - 84, cy); x.stroke();
+      x.beginPath(); x.moveTo(cx + 84, cy - 28); x.lineTo(cx + 52, cy - 14); x.lineTo(cx + 84, cy); x.stroke();
+      // 헥헥 벌린 입 + 혀
+      x.fillStyle = '#7A1020'; x.beginPath(); x.moveTo(cx - 30, cy + 18); x.quadraticCurveTo(cx, cy + 84, cx + 30, cy + 18); x.closePath(); x.fill();
+      x.stroke();
+      x.fillStyle = '#E8735F'; x.beginPath(); x.ellipse(cx + 4, cy + 50, 14, 12, 0, 0, 7); x.fill();
+    });
+    const sunG = new THREE.Group(); st.scene.add(sunG);
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(1, 64, 40), new THREE.MeshStandardMaterial({ map: face, roughness: 0.45, emissive: '#7A3A00', emissiveIntensity: 0.35 }));
+    sunG.add(ball);
+    const rays = new THREE.Group(); sunG.add(rays);
+    const rayMats = [new THREE.MeshStandardMaterial({ color: '#C8102E', roughness: 0.4 }), new THREE.MeshStandardMaterial({ color: '#F2C230', roughness: 0.4 })];
+    const rg = new THREE.ConeGeometry(0.24, 0.6, 4);
+    for (let i = 0; i < 12; i++) {
+      const a = i / 12 * Math.PI * 2, m = new THREE.Mesh(rg, rayMats[i % 2]);
+      const r = i % 2 ? 1.36 : 1.42;
+      m.position.set(Math.cos(a) * r, Math.sin(a) * r, -0.15);
+      m.rotation.z = a - Math.PI / 2; m.scale.setScalar(i % 2 ? 0.8 : 1);
+      rays.add(m);
+    }
+    // 땀방울
+    const dropMat = new THREE.MeshStandardMaterial({ color: '#8FD3F0', roughness: 0.1, transparent: true });
+    const dropGeo = (() => { const g = new THREE.SphereGeometry(0.1, 16, 12); const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const y = p.getY(i); if (y > 0) { const k = 1 - y / 0.1; p.setX(i, p.getX(i) * k); p.setZ(i, p.getZ(i) * k); p.setY(i, y * 2.2); } } g.computeVertexNormals(); return g; })();
+    const drops = [[-0.78, 0.55], [0.82, 0.35], [0.6, 0.75]].map(([x, y], i) => {
+      const m = new THREE.Mesh(dropGeo, dropMat.clone()); m.userData = { x, y, t: i * 0.55 }; sunG.add(m); return m;
+    });
+    let mode = 'idle', t = 0, mt = 0;
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    st.onFrame((dt) => {
+      t += dt; mt += dt;
+      rays.rotation.z = -Math.floor(t * 2) / 24 * Math.PI * 2 * (reduce ? 0 : 1); // 뚝뚝 끊어 도는 햇살
+      for (const d of drops) {
+        const u = d.userData; u.t += dt;
+        const k = (u.t % 1.6) / 1.6;
+        d.position.set(u.x * (1 + k * 0.15), u.y - k * 0.7, 0.75);
+        d.material.opacity = k < 0.8 ? 1 : (1 - k) * 5;
+      }
+      if (mode === 'idle') {
+        sunG.position.set(0, Math.sin(t * 2.2) * 0.08, 0);
+        sunG.rotation.set(0, Math.sin(t * 0.9) * 0.25, Math.sin(t * 1.3) * 0.05);
+        sunG.scale.setScalar(1);
+      } else if (mode === 'hop') {
+        const k = Math.min(1, mt / 0.5);
+        sunG.position.y = Math.sin(Math.PI * k) * 0.7;
+        sunG.rotation.y = k * Math.PI * 2;
+        if (k >= 1) mode = 'idle';
+      } else if (mode === 'fly') {
+        // 사는 사람(나) 쪽으로 날아와 화면을 덮음
+        const k = Math.min(1, mt / 0.9);
+        sunG.position.set(Math.sin(k * 9) * 0.3 * (1 - k), Math.sin(Math.PI * k) * 0.8, k * k * 6.8);
+        sunG.rotation.set(k * 2, k * 8, 0);
+        if (k >= 1) { mode = 'gone'; sunG.visible = false; }
+      } else if (mode === 'away') {
+        // 받아치면 저 멀리 날아감
+        const k = Math.min(1, mt / 0.9);
+        sunG.position.set(k * 2, k * 3, -k * k * 40);
+        sunG.rotation.set(0, k * 10, 0);
+        if (k >= 1) { mode = 'gone'; sunG.visible = false; }
+      }
+    });
+    const go = (m) => { mode = m; mt = 0; sunG.visible = true; };
+    return {
+      hop: () => mode === 'idle' && go('hop'),
+      fly: () => { host.classList.add('out'); go('fly'); },
+      away: () => go('away'),
+      reset: () => { host.classList.remove('out'); go('idle'); },
+    };
+  })();
+
   let count = +(localStorage.getItem('sseok.heat') || 0);
   $('cnt').textContent = S.pad(count);
 
@@ -127,6 +203,7 @@
       catch (e) { S.toast('복사가 안 됐어요. 이 주소를 직접 보내요: ' + url, 6000); }
     }
     if (ok) {
+      sun.hop();
       S.aek();
       count++; localStorage.setItem('sseok.heat', count); $('cnt').textContent = S.pad(count);
     }
@@ -134,8 +211,7 @@
 
   $('answer').addEventListener('click', () => {
     S.audio();
-    const sun = $('sun');
-    sun.classList.add('fly');
+    sun.fly();
     S.noise(.4, 800, 'lowpass', .8);
     S.ping(660, .1, .25); S.ping(520, .25, .25); S.ping(390, .4, .4);
     S.vib([40, 30, 60]);
@@ -149,6 +225,7 @@
 
   $('dodge').addEventListener('click', () => {
     S.audio();
+    sun.away();
     S.ping(880, 0, .15); S.ping(1320, .12, .3);
     S.shout(document.querySelector('.stage'), document.querySelector('.stage').clientWidth / 2, 140, '받아치기 성공!');
     $('resTitle').textContent = '눈치 백단';
@@ -158,10 +235,10 @@
 
   $('again').addEventListener('click', () => {
     history.replaceState(null, '', location.pathname);
-    $('sun').classList.remove('fly');
+    sun.reset();
     show('sell');
   });
-})();
+}
 </script>
 </body>
 </html>
