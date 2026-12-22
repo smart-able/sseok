@@ -36,17 +36,19 @@
   .spark { position: absolute; left: 92px; top: -2px; width: 58px; height: 58px; }
   .cloud { position: absolute; right: -4px; top: 6px; width: 112px; height: 62px; }
 
-  .grid { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 236px 214px 66px; gap: 14px 12px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 236px 196px 118px 66px; gap: 14px 12px; }
   .tile { position: relative; display: block; overflow: hidden; border: 3px solid var(--heuk); border-radius: 18px; text-decoration: none; padding: 14px 16px; box-shadow: 5px 6px 0 var(--deep); }
   .tile:active { transform: translate(3px, 3px); box-shadow: 2px 3px 0 var(--deep); }
   .tile b { position: relative; z-index: 1; display: block; font-weight: 400; font-size: 34px; line-height: 1.05; letter-spacing: -0.03em; }
   .tile small { position: relative; z-index: 1; display: block; margin-top: 6px; font-size: 16px; line-height: 1.35; }
   .tile svg { position: absolute; }
   .big { grid-column: 1 / 3; background: var(--jeok); color: #fff; box-shadow: 7px 7px 0 var(--hwang); }
-  .big b { font-size: 50px; }
+  .big b { font-size: 46px; }
   .big small { font-size: 18px; }
-  .plate { background: var(--baek); color: var(--heuk); }
-  .nut { background: var(--hwang); color: var(--heuk); }
+  .bean { background: var(--baek); color: var(--heuk); }
+  .juk { background: #F2A7A0; color: var(--heuk); }
+  .bean b, .juk b { font-size: 30px; }
+  .nut { grid-column: 1 / 3; background: var(--hwang); color: var(--heuk); }
   .bok { grid-column: 1 / 3; display: flex; align-items: center; gap: 12px; padding: 0 18px; background: var(--heuk); color: var(--hwang); border-color: var(--heuk); border-radius: 16px; box-shadow: 5px 6px 0 var(--jeok); }
   .bok b { font-size: 30px; white-space: nowrap; }
   .bok i { width: 2px; height: 28px; background: var(--baek); flex-shrink: 0; }
@@ -69,25 +71,16 @@
     </div>
 
     <nav class="grid" aria-label="액땜 고르기">
-      <a class="tile big" href="spray.html">
-        <b>뿌리기</b>
-        <small>카메라로 비추고 세게 흔들어요<br>소금 · 팥 · 팥죽</small>
-        <!-- 소금 · 팥 · 팥죽 사발 -->
-        <svg viewBox="0 0 220 80" width="220" height="80" style="left: 10px; bottom: 12px" aria-hidden="true">
+      <a class="tile big" href="spray.html?w=salt">
+        <b>소금 뿌리기</b>
+        <small>카메라로 비추고 세게 흔들어요<br>그릇을 누르면 화면 가득</small>
+        <svg viewBox="0 0 90 70" width="118" height="92" style="left: 12px; bottom: 10px" aria-hidden="true">
           <g stroke="#1A1A1A" stroke-width="3" stroke-linejoin="round">
-            <path d="M8 40 q2 -26 30 -26 q28 0 30 26z" fill="#FFFFFF"/>
-            <g fill="#E9E4D8" stroke="none"><circle cx="24" cy="30" r="2.5"/><circle cx="38" cy="24" r="2.5"/><circle cx="50" cy="32" r="2.5"/><circle cx="32" cy="34" r="2"/></g>
-            <path d="M4 40 h68 q-3 30 -34 30 q-31 0 -34 -30z" fill="#D9822B"/>
-            <path d="M84 44 q2 -18 25 -18 q23 0 25 18z" fill="#B3262E"/>
-            <g fill="#F5A0A0" stroke="none"><circle cx="98" cy="38" r="2.2"/><circle cx="110" cy="33" r="2.2"/><circle cx="121" cy="39" r="2.2"/><circle cx="105" cy="41" r="2"/></g>
-            <path d="M80 44 h58 q-3 24 -29 24 q-26 0 -29 -24z" fill="#D9822B"/>
-            <path d="M150 40 h66 q-3 30 -33 30 q-30 0 -33 -30z" fill="#E8E0D0"/>
-            <ellipse cx="183" cy="40" rx="33" ry="8" fill="#9C1C22"/>
-            <path d="M150 48 q33 10 66 0" fill="none" stroke="#C8102E" stroke-width="6"/>
+            <path d="M12 36 q2 -28 33 -28 q31 0 33 28z" fill="#FFFFFF"/>
+            <g fill="#E3DDD0" stroke="none"><circle cx="30" cy="24" r="3"/><circle cx="46" cy="18" r="3"/><circle cx="60" cy="27" r="3"/><circle cx="40" cy="30" r="2.5"/></g>
+            <path d="M6 36 h78 q-3 30 -39 30 q-36 0 -39 -30z" fill="#D9822B"/>
           </g>
-          <g fill="none" stroke="#F5EEDC" stroke-width="3" stroke-linecap="round"><path d="M172 26 q-5 -6 0 -12 q5 -6 0 -12"/><path d="M184 24 q-5 -6 0 -12 q5 -6 0 -12"/><path d="M196 26 q-5 -6 0 -12 q5 -6 0 -12"/></g>
         </svg>
-        <!-- 폰 속 잡귀 -->
         <svg viewBox="0 0 150 170" width="150" height="170" style="right: 4px; bottom: 8px" aria-hidden="true">
           <g fill="#F5EEDC"><circle cx="30" cy="22" r="5"/><circle cx="56" cy="10" r="5"/><circle cx="86" cy="8" r="5"/><circle cx="114" cy="16" r="5"/><circle cx="136" cy="34" r="5"/><circle cx="14" cy="46" r="4"/></g>
           <g transform="rotate(12 76 100)">
@@ -101,26 +94,37 @@
         </svg>
       </a>
 
-      <a class="tile plate" href="plate.html">
-        <b>접시 깨기</b>
-        <small>카메라 앞에서<br>흔들어 던져 와장창</small>
-        <svg viewBox="0 0 160 110" width="160" height="110" style="left: 6px; bottom: 6px" aria-hidden="true">
-          <defs>
-            <clipPath id="pl"><path d="M0 0 H76 l-8 18 l10 14 l-12 16 l12 16 l-8 16 l6 30 H0z"/></clipPath>
-            <clipPath id="pr"><path d="M160 0 H80 l-8 18 l10 14 l-12 16 l12 16 l-8 16 l6 30 H160z"/></clipPath>
-            <g id="dish"><circle cx="78" cy="60" r="44" fill="#FFFFFF" stroke="#1A1A1A" stroke-width="3.5"/><circle cx="78" cy="60" r="34" fill="none" stroke="#1D4E89" stroke-width="5"/><circle cx="78" cy="60" r="22" fill="none" stroke="#7FB8E6" stroke-width="3"/></g>
-          </defs>
-          <g clip-path="url(#pl)" transform="translate(-8 4) rotate(-10 78 60)"><use href="#dish"/></g>
-          <g clip-path="url(#pr)" transform="translate(10 -2) rotate(8 78 60)"><use href="#dish"/></g>
-          <g fill="#FFFFFF" stroke="#1A1A1A" stroke-width="2.5" stroke-linejoin="round"><path d="M12 96 l12 -8 l4 12z"/><path d="M34 104 l8 -6 l2 8z"/><path d="M144 98 l8 -4 l-2 10z"/></g>
-          <g stroke="#F2C230" stroke-width="5" stroke-linecap="round"><path d="M18 30 l-12 -8"/><path d="M14 48 l-12 0"/><path d="M140 14 l10 -10"/><path d="M150 32 l10 -4"/></g>
+      <a class="tile bean" href="spray.html?w=bean">
+        <b>팥 뿌리기</b>
+        <small>붉은 팥으로<br>잡귀를 툭툭</small>
+        <svg viewBox="0 0 120 90" width="128" height="96" style="right: 4px; bottom: 6px" aria-hidden="true">
+          <g stroke="#1A1A1A" stroke-width="3" stroke-linejoin="round">
+            <path d="M24 48 q2 -24 32 -24 q30 0 32 24z" fill="#B3262E"/>
+            <g fill="#F5A0A0" stroke="none"><circle cx="42" cy="38" r="2.6"/><circle cx="56" cy="32" r="2.6"/><circle cx="70" cy="40" r="2.6"/><circle cx="50" cy="44" r="2.2"/></g>
+            <path d="M18 48 h76 q-3 32 -38 32 q-35 0 -38 -32z" fill="#D9822B"/>
+          </g>
+          <g fill="#8E1A1A" stroke="#1A1A1A" stroke-width="2.5"><ellipse cx="14" cy="22" rx="7" ry="5" transform="rotate(-20 14 22)"/><ellipse cx="104" cy="14" rx="7" ry="5" transform="rotate(25 104 14)"/><ellipse cx="88" cy="4" rx="6" ry="4.5"/><ellipse cx="30" cy="6" rx="6" ry="4.5" transform="rotate(30 30 6)"/></g>
+        </svg>
+      </a>
+
+      <a class="tile juk" href="spray.html?w=juk">
+        <b>팥죽 뿌리기</b>
+        <small>팥죽 한 사발<br>촥 뿌려 와르르</small>
+        <svg viewBox="0 0 120 90" width="128" height="96" style="right: 4px; bottom: 6px" aria-hidden="true">
+          <g stroke="#1A1A1A" stroke-width="3" stroke-linejoin="round">
+            <path d="M16 46 h84 q-3 36 -42 36 q-39 0 -42 -36z" fill="#E8E0D0"/>
+            <ellipse cx="58" cy="46" rx="42" ry="10" fill="#9C1C22"/>
+            <path d="M18 56 q40 12 80 0" fill="none" stroke="#C8102E" stroke-width="6"/>
+            <g fill="#F5EEDC" stroke-width="2"><circle cx="46" cy="45" r="4.5"/><circle cx="66" cy="47" r="4.5"/></g>
+          </g>
+          <g fill="none" stroke="#1A1A1A" stroke-width="3" stroke-linecap="round"><path d="M44 32 q-5 -6 0 -12 q5 -6 0 -12"/><path d="M58 30 q-5 -6 0 -12 q5 -6 0 -12"/><path d="M72 32 q-5 -6 0 -12 q5 -6 0 -12"/></g>
         </svg>
       </a>
 
       <a class="tile nut" href="nuts.html">
         <b>부럼 깨기</b>
-        <small>누르는 대로<br>껍질이 와작</small>
-        <svg viewBox="0 0 160 110" width="160" height="110" style="right: 0; bottom: 4px" aria-hidden="true">
+        <small>누르는 대로 껍질이 와작</small>
+        <svg viewBox="0 0 160 110" width="150" height="103" style="right: 6px; bottom: -6px" aria-hidden="true">
           <g stroke="#1A1A1A" stroke-width="3" stroke-linejoin="round">
             <path d="M40 92 q-26 -8 -22 -40 q4 -28 34 -34 l-4 16 l10 8 l-8 12 l10 10 l-6 14 l4 16z" fill="#B8743A"/>
             <path d="M44 84 q-16 -8 -14 -30 q4 -20 18 -26 l-2 10 l9 8 l-7 11 l9 10 l-5 13z" fill="#F0D9B0"/>
@@ -128,7 +132,7 @@
             <path d="M80 82 q20 -4 20 -26 q0 -22 -16 -30 l1 10 l-8 8 l7 11 l-8 10 l5 12z" fill="#F0D9B0"/>
           </g>
           <g fill="none" stroke="#7A4A22" stroke-width="2.5" stroke-linecap="round"><path d="M26 44 q6 -4 10 2"/><path d="M30 66 q6 -2 8 4"/><path d="M100 40 q-6 -4 -10 2"/><path d="M98 66 q-6 -2 -8 4"/></g>
-          <g fill="#B8743A" stroke="#1A1A1A" stroke-width="2.5" stroke-linejoin="round"><path d="M10 100 l10 -6 l4 10z"/><path d="M118 96 l10 -2 l-4 10z"/><path d="M60 104 l8 -4 l2 7z"/></g>
+          <g fill="#B8743A" stroke="#1A1A1A" stroke-width="2.5" stroke-linejoin="round"><path d="M10 100 l10 -6 l4 10z"/><path d="M118 96 l10 -2 l-4 10z"/></g>
           <g stroke="#1A1A1A" stroke-width="5" stroke-linecap="round"><path d="M126 30 l14 -12"/><path d="M134 50 l18 -4"/><path d="M118 14 l4 -12"/></g>
         </svg>
       </a>

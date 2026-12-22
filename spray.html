@@ -52,10 +52,6 @@
   .shout { position: absolute; pointer-events: none; transform: translate(-50%, -50%); font-family: var(--display); font-weight: 900; font-size: 36px; letter-spacing: -0.03em; color: var(--hwang); text-shadow: 3px 3px 0 var(--heuk); white-space: nowrap; animation: shout .9s steps(6) forwards; }
   @keyframes shout { from { transform: translate(-50%, -30%) scale(.7); } 30% { transform: translate(-50%, -70%) scale(1.1); opacity: 1; } to { transform: translate(-50%, -110%); opacity: 0; } }
 
-  .tools { position: absolute; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; padding: 12px 14px calc(14px + env(safe-area-inset-bottom)); background: rgba(11,31,27,.85); }
-  .tool { height: 70px; border: 0; border-radius: 12px; background: #173B35; color: #CFE0D6; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font: 900 15px 'Jua', sans-serif; cursor: pointer; }
-  .tool svg { width: 36px; height: 28px; }
-  .tool[aria-pressed="true"] { background: var(--hwang); color: var(--heuk); box-shadow: 4px 4px 0 var(--jeok); transform: translate(-2px, -2px); }
 
   .gate { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 24px; background: var(--ground); z-index: 5; }
   .card { width: 100%; max-width: 340px; background: var(--baek); color: var(--heuk); padding: 26px 22px 22px; border: 3px solid var(--heuk); border-radius: 18px; box-shadow: 7px 7px 0 var(--jeok); }
@@ -66,7 +62,7 @@
   .card .go { width: 100%; height: 56px; margin-top: 18px; border: 0; border-radius: 12px; background: var(--heuk); color: var(--hwang); font: 900 18px 'Jua', sans-serif; box-shadow: 4px 4px 0 var(--jeok); cursor: pointer; }
   .card .alt { width: 100%; height: 44px; margin-top: 10px; border: 0; background: none; color: var(--heuk); font: 700 14px 'Jua', sans-serif; text-decoration: underline; cursor: pointer; }
   .toast { position: absolute; left: 50%; bottom: 120px; transform: translateX(-50%); max-width: 90%; padding: 10px 14px; background: var(--heuk); color: var(--baek); font-size: 14px; font-weight: 700; z-index: 6; }
-  .chili { position: absolute; left: 50%; bottom: calc(112px + env(safe-area-inset-bottom)); transform: translateX(-50%); height: 46px; padding: 0 16px; border: 1px solid var(--heuk); border-radius: 12px; background: var(--jeok); color: #fff; font: 900 15px 'Jua', sans-serif; letter-spacing: -0.03em; white-space: nowrap; box-shadow: 4px 4px 0 var(--hwang); cursor: pointer; z-index: 2; animation: pop .5s steps(4) both; }
+  .chili { position: absolute; left: 50%; bottom: calc(34px + env(safe-area-inset-bottom)); transform: translateX(-50%); height: 46px; padding: 0 16px; border: 1px solid var(--heuk); border-radius: 12px; background: var(--jeok); color: #fff; font: 900 15px 'Jua', sans-serif; letter-spacing: -0.03em; white-space: nowrap; box-shadow: 4px 4px 0 var(--hwang); cursor: pointer; z-index: 2; animation: pop .5s steps(4) both; }
   .chili:active { transform: translate(calc(-50% + 2px), 2px); box-shadow: 2px 2px 0 var(--hwang); }
   @keyframes pop { from { transform: translate(-50%, 16px); opacity: 0; } to { transform: translateX(-50%); opacity: 1; } }
   [hidden] { display: none !important; }
@@ -80,7 +76,7 @@
 
   <header class="top">
     <a class="back" href="index.html">← 처음</a>
-    <h1>뿌리기</h1>
+    <h1 id="name">뿌리기</h1>
     <button class="btn" id="wipe">싹 닦기</button>
     <button class="btn red" id="snap">찰칵</button>
   </header>
@@ -89,20 +85,6 @@
   <div class="hint" id="hint"><b>폰을 세게 흔들어요</b><span>그릇을 누르면 화면 가득 뿌려져요</span></div>
   <button class="chili" id="chili" hidden>소금그릇에 고춧가루 추가하기</button>
 
-  <nav class="tools" aria-label="뿌릴 것 고르기">
-    <button class="tool" data-w="salt" aria-pressed="true">
-      <svg viewBox="0 0 60 44" aria-hidden="true"><path d="M8 42 q22 -46 44 0z" fill="#FFFFFF" stroke="#1A1A1A" stroke-width="3"/><g fill="#1A1A1A"><rect x="22" y="30" width="3" height="3"/><rect x="32" y="24" width="3" height="3"/><rect x="36" y="34" width="3" height="3"/></g></svg>
-      소금
-    </button>
-    <button class="tool" data-w="bean" aria-pressed="false">
-      <svg viewBox="0 0 60 44" aria-hidden="true"><g fill="#8E1A1A" stroke="#1A1A1A" stroke-width="2.5"><ellipse cx="18" cy="28" rx="9" ry="7"/><ellipse cx="38" cy="30" rx="9" ry="7" transform="rotate(20 38 30)"/><ellipse cx="29" cy="14" rx="9" ry="7" transform="rotate(-15 29 14)"/></g></svg>
-      팥
-    </button>
-    <button class="tool" data-w="juk" aria-pressed="false">
-      <svg viewBox="0 0 60 44" aria-hidden="true"><path d="M4 16 h52 q-4 26 -26 26 q-22 0 -26 -26z" fill="#F5EEDC" stroke="#1A1A1A" stroke-width="3"/><ellipse cx="30" cy="16" rx="26" ry="7" fill="#5A0F14" stroke="#1A1A1A" stroke-width="3"/><circle cx="22" cy="15" r="3.5" fill="#F5EEDC"/><circle cx="37" cy="16" r="3.5" fill="#F5EEDC"/></svg>
-      팥죽
-    </button>
-  </nav>
 
   <section class="gate" id="gate">
     <div class="card">
@@ -216,7 +198,14 @@ const fills = {};
   Object.values(fills).forEach((g) => holder.add(g));
 }
 function setWeapon(w) { weapon = w; Object.entries(fills).forEach(([k, g]) => (g.visible = k === w)); }
-setWeapon('salt');
+// 첫 화면에서 고른 것: ?w=salt | bean | juk (소금 뿌리기 · 팥 뿌리기 · 팥죽 뿌리기가 따로)
+const NAMES = { salt: '소금 뿌리기', bean: '팥 뿌리기', juk: '팥죽 뿌리기' };
+{
+  const w0 = new URLSearchParams(location.search).get('w');
+  setWeapon(NAMES[w0] ? w0 : 'salt');
+  $('name').textContent = NAMES[weapon];
+  document.title = '썩 물렀거라 · ' + NAMES[weapon];
+}
 
 // 활짝 편 오른손 위에 사발을 올려 듦
 {
@@ -484,7 +473,7 @@ $('nocam').addEventListener('click', () => begin(false));
 
 // 화면 누르기 = 그 자리에 뿌리기 (흔들기가 안 될 때, 컴퓨터)
 app.addEventListener('pointerdown', (e) => {
-  if (!started || e.target.closest('button, a, .top, .tools, .chili')) return;
+  if (!started || e.target.closest('button, a, .top, .chili')) return;
   S.audio();
   // 그릇(손 포함)을 누르면 화면 가득, 다른 곳을 누르면 그 자리에
   const onBowl = st.ray(e).intersectObject(holder, true).length > 0;
@@ -497,12 +486,6 @@ $('chili').addEventListener('click', () => {
   toast('고춧가루 솔솔! 이제 소금이랑 같이 뿌려져요');
 });
 
-document.querySelectorAll('.tool').forEach((b) => b.addEventListener('click', () => {
-  if (b.dataset.w !== weapon) wipe(); // 다른 걸로 바꾸면 전에 뿌린 건 싹 치움
-  setWeapon(b.dataset.w);
-  $('chili').hidden = !(b.dataset.w === 'salt' && saltN >= 3 && !chili);
-  document.querySelectorAll('.tool').forEach((o) => o.setAttribute('aria-pressed', String(o === b)));
-}));
 
 function wipe() {
   parts = parts.filter((o) => o.mode === 'fly');
@@ -548,7 +531,6 @@ try { st.renderer.compile(st.scene, st.camera); } catch (e) {}
 // 화면 확인용: ?play 카드 없이 시작, &w=bean|juk 무기, &testhit 세 번 뿌림, &p=0~1 흔든 세기
 const qs = new URLSearchParams(location.search);
 if (qs.has('play')) { started = true; $('gate').hidden = true; }
-if (qs.get('w')) setWeapon(qs.get('w'));
 if (qs.has('chili')) { chili = true; fills.salt.userData.flakes.visible = true; }
 if (qs.has('full')) setTimeout(() => { spawn(V(0, 0, PLANE), 1, true); parts.forEach((o) => { o.p.copy(o.T); land(o); if (o.mode === 'fall') o.mode = 'dead'; }); }, 300);
 if (qs.has('testhit')) {

@@ -1,4 +1,4 @@
-// 접시 깨기 · 부럼 깨기가 같이 쓰는 3D 무대: 조명, 소반(상), 그림자, 간단한 물리
+// 놀이들이 같이 쓰는 3D 무대: 조명, 소반(상), 그림자, 간단한 물리
 import * as THREE from 'three';
 import { RoomEnvironment } from './vendor/RoomEnvironment.js';
 
