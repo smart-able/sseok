@@ -36,12 +36,12 @@
       if (document.getElementById('inapp')) return;
       const d = document.createElement('div');
       d.id = 'inapp';
-      d.style.cssText = 'position:fixed;inset:0;z-index:99;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(11,31,27,.94);font-family:"Noto Sans KR",sans-serif;word-break:keep-all';
-      d.innerHTML = '<div style="max-width:340px;background:#F5EEDC;color:#1A1A1A;padding:24px 20px;box-shadow:6px 6px 0 #C8102E;border-radius:2px">'
+      d.style.cssText = 'position:fixed;inset:0;z-index:99;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(11,31,27,.94);font-family:"Jua",sans-serif;word-break:keep-all';
+      d.innerHTML = '<div style="max-width:340px;background:#F5EEDC;color:#1A1A1A;padding:24px 20px;box-shadow:6px 6px 0 #C8102E;border-radius:16px">'
         + '<b style="display:block;font-size:26px;font-weight:900;letter-spacing:-0.03em">기본 브라우저로 열어요</b>'
         + '<p style="margin:12px 0 0;font-size:15px;line-height:1.6">앱 안에서는 카메라와 흔들기가 잘 안 돼요. 화면 구석의 <b>⋯</b> 또는 <b>공유</b> 버튼을 누르고 <b>' + (ios ? 'Safari로 열기' : '다른 브라우저로 열기') + '</b>를 골라요.</p>'
-        + '<button id="inappCopy" style="width:100%;height:52px;margin-top:16px;border:0;border-radius:2px;background:#1A1A1A;color:#F2C230;font:900 16px \'Noto Sans KR\',sans-serif;box-shadow:4px 4px 0 #C8102E">주소 복사하기</button>'
-        + '<button id="inappClose" style="width:100%;height:42px;margin-top:8px;border:0;background:none;color:#1A1A1A;font:700 14px \'Noto Sans KR\',sans-serif;text-decoration:underline">그냥 여기서 할래요</button></div>';
+        + '<button id="inappCopy" style="width:100%;height:52px;margin-top:16px;border:0;border-radius:16px;background:#1A1A1A;color:#F2C230;font:900 16px \'Jua\',sans-serif;box-shadow:4px 4px 0 #C8102E">주소 복사하기</button>'
+        + '<button id="inappClose" style="width:100%;height:42px;margin-top:8px;border:0;background:none;color:#1A1A1A;font:700 14px \'Jua\',sans-serif;text-decoration:underline">그냥 여기서 할래요</button></div>';
       document.body.appendChild(d);
       document.getElementById('inappCopy').onclick = async () => {
         try { await navigator.clipboard.writeText(url); document.getElementById('inappCopy').textContent = '복사했어요. 브라우저에 붙여넣어요'; }

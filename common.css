@@ -1,15 +1,15 @@
 :root {
   --jeok: #C8102E; --cheong: #1D4E89; --hwang: #F2C230; --baek: #F5EEDC; --heuk: #1A1A1A;
   --ground: #1E4D45; --deep: #0B1F1B; --tile: #173B35;
-  --mono: 'Noto Sans KR', sans-serif; --display: 'Noto Sans KR', sans-serif;
+  --mono: 'Jua', sans-serif; --display: 'Jua', sans-serif;
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-html, body { margin: 0; height: 100%; background: #000; font-family: 'Noto Sans KR', sans-serif; overscroll-behavior: none; word-break: keep-all; }
+html, body { margin: 0; height: 100%; background: #000; font-family: 'Jua', sans-serif; font-synthesis: none; font-weight: 400; overscroll-behavior: none; word-break: keep-all; }
 .app { position: relative; max-width: 430px; height: 100dvh; margin: 0 auto; overflow: hidden; background: var(--ground); color: var(--baek); display: flex; flex-direction: column; user-select: none; -webkit-user-select: none; touch-action: manipulation; }
 
 .top { height: 56px; flex-shrink: 0; padding: 0 14px; display: flex; align-items: center; gap: 10px; }
 .top h1 { margin: 0; font-family: var(--display); font-weight: 900; font-size: 22px; letter-spacing: -0.03em; color: var(--hwang); }
-.back { display: inline-flex; align-items: center; height: 36px; padding: 0 10px; background: var(--tile); color: var(--baek); font-size: 14px; font-weight: 700; text-decoration: none; border-radius: 2px; }
+.back { display: inline-flex; align-items: center; height: 36px; padding: 0 10px; background: var(--tile); color: var(--baek); font-size: 14px; font-weight: 700; text-decoration: none; border-radius: 12px; }
 .count { margin-left: auto; font-size: 13px; font-weight: 700; color: #CFE0D6; }
 .count b { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 17px; color: var(--baek); margin-left: 6px; }
 
@@ -24,7 +24,7 @@ html, body { margin: 0; height: 100%; background: #000; font-family: 'Noto Sans 
 .stage { position: relative; flex: 1; overflow: hidden; }
 .hint { position: absolute; left: 50%; top: 16px; transform: translateX(-50%); padding: 6px 12px; background: var(--heuk); color: var(--hwang); font-size: 14px; font-weight: 700; white-space: nowrap; pointer-events: none; transition: opacity .3s; z-index: 3; }
 
-.btn { height: 54px; padding: 0 18px; border: 0; border-radius: 2px; background: var(--heuk); color: var(--hwang); font: 900 17px 'Noto Sans KR', sans-serif; letter-spacing: -0.02em; box-shadow: 4px 4px 0 var(--jeok); cursor: pointer; }
+.btn { height: 54px; padding: 0 18px; border: 0; border-radius: 12px; background: var(--heuk); color: var(--hwang); font: 900 17px 'Jua', sans-serif; letter-spacing: -0.02em; box-shadow: 4px 4px 0 var(--jeok); cursor: pointer; }
 .btn:active { transform: translate(3px, 3px); box-shadow: 1px 1px 0 var(--jeok); }
 .btn.light { background: var(--baek); color: var(--heuk); box-shadow: 4px 4px 0 var(--deep); }
 

@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from './vendor/RoomEnvironment.js';
 
 export { THREE };
-export const FONT = "'Noto Sans KR', sans-serif";
+export const FONT = "'Jua', sans-serif";
 export const TABLE_R = 2.5;
 const rnd = (a, b) => a + Math.random() * (b - a);
 export { rnd };
