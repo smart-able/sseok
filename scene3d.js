@@ -285,93 +285,179 @@ export function canvasTexture(w, h, draw, repeat) {
   return t;
 }
 
-// ── 1인칭 손 (그림): 말랑한 점토 느낌 손을 3D 판 두 장으로 ──
-// 엄지 판은 물건 앞에, 손가락·손등·색동 소매 판은 물건 뒤에 둬서 가장자리를 쥔 것처럼 보임
-// 손 기준(그림 단위): 원점 = 쥐는 가장자리, +x = 물건 바깥쪽(팔이 뻗는 쪽). 손 길이 약 100
-// 손을 붙일 때: 손 묶음의 X = 바깥 방향, Z = 물건 앞면(나를 보는 쪽)
-const HX0 = -80, HX1 = 445, HY0 = -82, HY1 = 82, HPX = 3;
-// 말랑한 점토 느낌: 선 없이 부드러운 그라데이션 + 살짝 그림자
-const SK = { hi: '#FFE6D4', lite: '#FAD2B8', mid: '#F3BE9E', dark: '#E2A080', deep: '#D08B6C' };
-const BL = { hi: '#CFE0FB', lite: '#A9C5F6', mid: '#8EB0EE', dark: '#6F91DA' };
-function handTexture(front) {
-  return canvasTexture((HX1 - HX0) * HPX, (HY1 - HY0) * HPX, (x) => {
-    x.setTransform(HPX, 0, 0, HPX, -HX0 * HPX, -HY0 * HPX);
-    const shade = (on, blur = 9, oy = 4, a = 0.28) => { x.shadowColor = on ? `rgba(140,70,45,${a})` : 'transparent'; x.shadowBlur = on ? blur * HPX : 0; x.shadowOffsetX = on ? 2 * HPX : 0; x.shadowOffsetY = on ? oy * HPX : 0; };
-    const across = (r, c) => { const g = x.createLinearGradient(0, -r, 0, r); g.addColorStop(0, c.mid); g.addColorStop(0.22, c.hi); g.addColorStop(0.5, c.lite); g.addColorStop(0.85, c.dark); g.addColorStop(1, c.deep || c.dark); return g; };
-    // 끝이 둥근 원통 (굵기가 a에서 b로 변함)
-    const tube = (ax, ay, bx, by, r0, r1, c = SK) => {
-      const ang = Math.atan2(by - ay, bx - ax), len = Math.hypot(bx - ax, by - ay);
-      x.save(); x.translate(ax, ay); x.rotate(ang);
-      const p = new Path2D();
-      p.moveTo(0, -r0); p.lineTo(len, -r1); p.arc(len, 0, r1, -Math.PI / 2, Math.PI / 2); p.lineTo(0, r0); p.arc(0, 0, r0, Math.PI / 2, Math.PI * 1.5);
-      x.fillStyle = across(Math.max(r0, r1), c); x.fill(p);
-      x.restore();
-    };
-    const blob = (cx, cy, rx, ry, rot = 0) => {
-      x.save(); x.translate(cx, cy); x.rotate(rot);
-      const g = x.createRadialGradient(-rx * 0.3, -ry * 0.35, 2, 0, 0, Math.max(rx, ry));
-      g.addColorStop(0, SK.hi); g.addColorStop(0.45, SK.lite); g.addColorStop(0.8, SK.mid); g.addColorStop(1, SK.dark);
-      x.fillStyle = g; x.beginPath(); x.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2); x.fill();
-      x.restore();
-    };
-    if (!front) {
-      // 소매 (하늘색 셔츠 소맷부리 + 단추)
-      shade(true, 10, 3, 0.22);
-      x.save();
-      const sg = x.createLinearGradient(0, -64, 0, 64);
-      sg.addColorStop(0, BL.mid); sg.addColorStop(0.2, BL.hi); sg.addColorStop(0.55, BL.lite); sg.addColorStop(1, BL.dark);
-      x.fillStyle = sg; x.beginPath(); x.roundRect(168, -64, 290, 128, 30); x.fill();
-      x.restore();
-      shade(false);
-      const cg = x.createLinearGradient(0, -60, 0, 60);
-      cg.addColorStop(0, '#B9CFF6'); cg.addColorStop(0.25, '#E4EEFD'); cg.addColorStop(0.6, '#C7D8F8'); cg.addColorStop(1, '#93AEE6');
-      x.fillStyle = cg; x.beginPath(); x.roundRect(146, -60, 34, 120, 14); x.fill();
-      x.fillStyle = BL.mid; x.beginPath(); x.arc(198, -30, 7.5, 0, 7); x.fill();
-      x.strokeStyle = BL.dark; x.lineWidth = 2; x.stroke();
-      x.fillStyle = 'rgba(255,255,255,.7)'; x.beginPath(); x.arc(196, -32, 2.5, 0, 7); x.fill();
-      x.strokeStyle = '#E58C9E'; x.lineWidth = 3.5; x.lineCap = 'round'; x.beginPath(); x.moveTo(214, 12); x.lineTo(262, 12); x.stroke();
-      // 손목·손등
-      shade(true, 8, 3, 0.2);
-      tube(60, 2, 160, 2, 44, 42);
-      blob(42, 2, 50, 54, 0.1);
-      // 네 손가락: 접시 뒤로 감아 쥠
-      [[-44, 13.5], [-19, 14.5], [6, 14], [30, 12.5]].forEach(([y, r], i) => { shade(true, 7, 4, 0.3); tube(56, y * 0.9, -40 + i * 4, y, r + 1.5, r); });
-      shade(false);
-    } else {
-      // 엄지: 접시 앞면을 꾹 누름 (밑에 부드러운 그림자)
-      shade(true, 12, 7, 0.32);
-      blob(56, -30, 30, 22, -0.3);
-      tube(58, -34, -50, -44, 17, 14);
-      shade(false);
-      const hl = x.createLinearGradient(-50, -56, -50, -40);
-      hl.addColorStop(0, 'rgba(255,255,255,0.0)'); hl.addColorStop(0.5, 'rgba(255,255,255,0.35)'); hl.addColorStop(1, 'rgba(255,255,255,0)');
-      x.fillStyle = hl; x.beginPath(); x.ellipse(-20, -50, 34, 4, -0.09, 0, 7); x.fill();
-    }
-  });
+// ── 1인칭 손: 실제 손 비율의 3D 모델 (오른손, 손바닥 펼침) ──
+// 손바닥·손가락 마디·엄지·손목을 거리 함수로 만들고 부드럽게 이어 붙인 뒤(Surface Nets) 한 덩어리 메시로.
+// 손 좌표: 손바닥이 +Y, 손가락이 +Z, 엄지가 -X 쪽, 원점 = 손바닥 가운데 표면. 단위는 미터.
+const smin = (a, b, k) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - h * h * k * 0.25; };
+function seg(px, py, pz, A, B, r0, r1) {
+  const bx = B[0] - A[0], by = B[1] - A[1], bz = B[2] - A[2], ax = px - A[0], ay = py - A[1], az = pz - A[2];
+  const t = Math.max(0, Math.min(1, (ax * bx + ay * by + az * bz) / (bx * bx + by * by + bz * bz)));
+  return Math.hypot(ax - bx * t, ay - by * t, az - bz * t) - (r0 + (r1 - r0) * t);
 }
-let handTex = null;
-// unit = 그림 1단위의 3D 길이, back/front = 판이 가장자리에서 뒤/앞으로 떨어진 거리
-export function makeHand({ unit = 0.0019, back = 0.06, front = 0.015 } = {}) {
-  if (!handTex) handTex = [handTexture(false), handTexture(true)];
-  const g = new THREE.Group();
-  const geo = new THREE.PlaneGeometry((HX1 - HX0) * unit, (HY1 - HY0) * unit);
-  geo.translate((HX0 + HX1) / 2 * unit, -(HY0 + HY1) / 2 * unit, 0);
-  [[0, -back], [1, front]].forEach(([i, z]) => {
-    const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: handTex[i], transparent: true, alphaTest: 0.02, side: THREE.DoubleSide, toneMapped: false, depthWrite: i === 0 }));
-    m.position.z = z; m.renderOrder = 2; g.add(m);
+function handRig() {
+  // 손가락: [밑동 x, 밑동 z, 길이, 굵기(밑동), 벌어진 각도]  (검지 → 새끼, 검지가 엄지 쪽)
+  const F = [[-0.028, 0.042, 0.09, 0.0092, -0.2], [-0.009, 0.047, 0.098, 0.0095, -0.05], [0.0105, 0.044, 0.092, 0.009, 0.1], [0.028, 0.034, 0.074, 0.0079, 0.28]];
+  const fingers = F.map(([x, z, L, r, yaw], fi) => {
+    const lens = [L * 0.46, L * 0.3, L * 0.24], curl = [0.1, 0.16, 0.1];
+    const pts = [[x, -0.002, z]];
+    let pitch = 0.04, cx = x, cy = -0.002, cz = z;
+    for (let j = 0; j < 3; j++) {
+      pitch += curl[j];
+      cx += Math.sin(yaw) * Math.cos(pitch) * lens[j]; cz += Math.cos(yaw) * Math.cos(pitch) * lens[j]; cy += Math.sin(pitch) * lens[j];
+      pts.push([cx, cy, cz]);
+    }
+    const rs = [r, r * 0.93, r * 0.86, r * 0.8];
+    return { pts, rs };
   });
+  // 엄지: 손목 쪽에서 비스듬히 벌어져 나옴
+  const thumb = { pts: [[-0.026, -0.008, -0.028], [-0.05, -0.004, 0.0], [-0.068, 0.002, 0.026], [-0.079, 0.006, 0.047]], rs: [0.016, 0.0118, 0.0106, 0.0094] };
+  return { fingers, thumb };
+}
+function handSDF(rig) {
+  const { fingers, thumb } = rig;
+  const arm = (x, y, z) => seg(x / 1.45, y + 0.014, z, [0, 0, -0.03], [0, -0.012, -0.32], 0.02, 0.026);
+  return (x, y, z) => {
+    if (z < -0.11) return arm(x, y, z);   // 팔뚝 구간은 팔뚝만 계산 (빠르게)
+    // 손바닥: 둥근 상자, 가운데가 살짝 오목
+    const qx = Math.abs(x) - 0.031, qy = Math.abs(y + 0.011) - 0.003 + 0.002 * Math.exp(-(x * x + z * z) / 0.0006), qz = Math.abs(z - 0.004) - 0.034;
+    let d = Math.hypot(Math.max(qx, 0), Math.max(qy, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qy, qz), 0) - 0.013;
+    // 손등은 둥글게 볼록
+    d = smin(d, (Math.hypot(x / 0.042, (y + 0.013) / 0.013, (z - 0.006) / 0.046) - 1) * 0.012, 0.01);
+    // 엄지 두덩, 새끼 두덩
+    d = smin(d, Math.hypot((x + 0.022) / 1.3, (y + 0.008) / 0.8, (z + 0.012) / 1.5) - 0.018, 0.012);
+    d = smin(d, Math.hypot((x - 0.028) / 1.1, (y + 0.01) / 0.75, (z + 0.008) / 1.9) - 0.013, 0.01);
+    // 손목 → 팔뚝 (납작한 원기둥)
+    d = smin(d, arm(x, y, z), 0.022);
+    for (const f of fingers) {
+      let fd = Infinity;
+      for (let j = 0; j < 3; j++) fd = smin(fd, seg(x, y, z, f.pts[j], f.pts[j + 1], f.rs[j], f.rs[j + 1]), 0.004);
+      // 손등 쪽 마디 뼈 (살짝 볼록)
+      const k = f.pts[0]; fd = smin(fd, Math.hypot(x - k[0], y - k[1] + 0.009, z - k[2] + 0.004) - 0.0075, 0.006);
+      d = smin(d, fd, 0.009);
+    }
+    let td = Infinity;
+    for (let j = 0; j < 3; j++) td = smin(td, seg(x, y, z, thumb.pts[j], thumb.pts[j + 1], thumb.rs[j], thumb.rs[j + 1]), 0.006);
+    return smin(d, td, 0.014);
+  };
+}
+// 피부색: 손바닥은 붉은 기, 손등은 살짝 진하게. 손금·마디 주름·손톱은 색으로
+function handColor(rig, x, y, z, ny, out) {
+  const base = [0.9, 0.66, 0.54], palm = [0.92, 0.63, 0.55], back = [0.89, 0.64, 0.51];
+  const t = Math.max(-1, Math.min(1, ny * 1.4));
+  const c = t > 0 ? base.map((v, i) => v + (palm[i] - v) * t) : base.map((v, i) => v + (back[i] - v) * -t);
+  let dark = 0, red = 0, nail = 0;
+  const line = (P, w) => {
+    let best = Infinity;
+    for (let i = 0; i + 1 < P.length; i++) {
+      const [ax, az] = P[i], [bx, bz] = P[i + 1], ex = bx - ax, ez = bz - az;
+      const u = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez)));
+      best = Math.min(best, Math.hypot(x - ax - ex * u, z - az - ez * u));
+    }
+    return Math.exp(-((best / w) ** 2));
+  };
+  if (ny > 0.35 && y > -0.006) {
+    // 감정선, 두뇌선, 생명선
+    dark = Math.max(dark, 0.3 * line([[0.04, 0.02], [0.02, 0.028], [0.0, 0.032], [-0.016, 0.038]], 0.0022));
+    dark = Math.max(dark, 0.27 * line([[-0.036, 0.022], [-0.02, 0.012], [0.005, 0.004], [0.028, -0.006]], 0.0022));
+    dark = Math.max(dark, 0.3 * line([[-0.035, 0.02], [-0.02, 0.006], [-0.014, -0.014], [-0.018, -0.034]], 0.0022));
+    red = 0.25 * Math.exp(-(((x + 0.025) / 0.02) ** 2 + ((z + 0.012) / 0.03) ** 2));
+  }
+  // 손가락 마디 주름 (손바닥 쪽은 진한 줄, 손등 쪽은 붉은 주름)
+  for (const f of rig.fingers.concat([rig.thumb])) {
+    for (let j = 1; j < 3; j++) {
+      const p = f.pts[j], dd = Math.hypot(x - p[0], y - p[1], z - p[2]);
+      if (dd < f.rs[j] * 1.6) {
+        const a = f.pts[j - 1], dz = Math.hypot(p[0] - a[0], p[1] - a[1], p[2] - a[2]);
+        const along = ((x - p[0]) * (p[0] - a[0]) + (y - p[1]) * (p[1] - a[1]) + (z - p[2]) * (p[2] - a[2])) / dz;
+        const g = Math.exp(-((along / 0.0018) ** 2));
+        if (ny > 0) dark = Math.max(dark, 0.22 * g); else red = Math.max(red, 0.3 * Math.exp(-((along / 0.004) ** 2)));
+      }
+    }
+    // 손톱: 손끝 손등 쪽
+    const tip = f.pts[3], pre = f.pts[2];
+    const lx = x - tip[0], ly = y - tip[1], lz = z - tip[2];
+    const dx = tip[0] - pre[0], dy = tip[1] - pre[1], dz = tip[2] - pre[2], dl = Math.hypot(dx, dy, dz);
+    const along = (lx * dx + ly * dy + lz * dz) / dl;
+    if (ny < -0.2 && along > -f.rs[3] * 1.5 && Math.hypot(lx, ly, lz) < f.rs[3] * 2.2) nail = Math.max(nail, Math.min(1, (-ny - 0.2) * 2.5));
+  }
+  // 손끝은 붉게
+  for (const f of rig.fingers) { const tp = f.pts[3]; red = Math.max(red, 0.2 * Math.exp(-((Math.hypot(x - tp[0], y - tp[1], z - tp[2]) / 0.01) ** 2))); }
+  out[0] = c[0] * (1 - dark * 0.45) + red * 0.06; out[1] = c[1] * (1 - dark * 0.55) - red * 0.08; out[2] = c[2] * (1 - dark * 0.5) - red * 0.06;
+  if (nail) { const nc = [0.95, 0.76, 0.7]; for (let i = 0; i < 3; i++) out[i] += (nc[i] - out[i]) * nail; }
+}
+let handGeo = null;
+function buildHandGeometry() {
+  const rig = handRig(), f = handSDF(rig);
+  const H = 0.0024, x0 = -0.105, y0 = -0.05, z0 = -0.3, nx = Math.ceil(0.165 / H), ny = Math.ceil(0.085 / H), nz = Math.ceil(0.46 / H);
+  const NX = nx + 1, NY = ny + 1, V = new Float32Array(NX * NY * (nz + 1));
+  for (let k = 0; k <= nz; k++) for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++) V[i + NX * (j + NY * k)] = f(x0 + i * H, y0 + j * H, z0 + k * H);
+  const at = (i, j, k) => V[i + NX * (j + NY * k)];
+  // 꼭짓점: 경계를 지나는 칸마다 하나 (모서리 교차점의 평균)
+  const cellId = new Int32Array(nx * ny * nz).fill(-1), pos = [];
+  const E = [[0, 0, 0, 1, 0, 0], [0, 1, 0, 1, 1, 0], [0, 0, 1, 1, 0, 1], [0, 1, 1, 1, 1, 1], [0, 0, 0, 0, 1, 0], [1, 0, 0, 1, 1, 0], [0, 0, 1, 0, 1, 1], [1, 0, 1, 1, 1, 1], [0, 0, 0, 0, 0, 1], [1, 0, 0, 1, 0, 1], [0, 1, 0, 0, 1, 1], [1, 1, 0, 1, 1, 1]];
+  for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    let sx = 0, sy = 0, sz = 0, n = 0;
+    for (const e of E) {
+      const a = at(i + e[0], j + e[1], k + e[2]), b = at(i + e[3], j + e[4], k + e[5]);
+      if ((a < 0) === (b < 0)) continue;
+      const t = a / (a - b);
+      sx += e[0] + (e[3] - e[0]) * t; sy += e[1] + (e[4] - e[1]) * t; sz += e[2] + (e[5] - e[2]) * t; n++;
+    }
+    if (!n) continue;
+    cellId[i + nx * (j + ny * k)] = pos.length / 3;
+    pos.push(x0 + (i + sx / n) * H, y0 + (j + sy / n) * H, z0 + (k + sz / n) * H);
+  }
+  // 면: 경계를 지나는 격자 모서리마다 둘러싼 네 칸을 사각형으로
+  const idx = [], cid = (i, j, k) => cellId[i + nx * (j + ny * k)];
+  const quad = (a, b, c, d, flip) => { if (a < 0 || b < 0 || c < 0 || d < 0) return; if (flip) idx.push(a, c, b, a, d, c); else idx.push(a, b, c, a, c, d); };
+  for (let k = 1; k < nz; k++) for (let j = 1; j < ny; j++) for (let i = 0; i < nx; i++) { const a = at(i, j, k), b = at(i + 1, j, k); if ((a < 0) !== (b < 0)) quad(cid(i, j - 1, k - 1), cid(i, j, k - 1), cid(i, j, k), cid(i, j - 1, k), a < 0); }
+  for (let k = 1; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 1; i < nx; i++) { const a = at(i, j, k), b = at(i, j + 1, k); if ((a < 0) !== (b < 0)) quad(cid(i - 1, j, k - 1), cid(i - 1, j, k), cid(i, j, k), cid(i, j, k - 1), a < 0); }
+  for (let k = 0; k < nz; k++) for (let j = 1; j < ny; j++) for (let i = 1; i < nx; i++) { const a = at(i, j, k), b = at(i, j, k + 1); if ((a < 0) !== (b < 0)) quad(cid(i - 1, j - 1, k), cid(i, j - 1, k), cid(i, j, k), cid(i - 1, j, k), a < 0); }
+  // 표면에 정확히 붙이고, 법선은 거리 함수의 기울기로 (매끈하게)
+  const N = new Float32Array(pos.length), C = new Float32Array(pos.length), e = 1e-4, col = [0, 0, 0];
+  for (let v = 0; v < pos.length; v += 3) {
+    let x = pos[v], y = pos[v + 1], z = pos[v + 2], gx = 0, gy = 0, gz = 0;
+    for (let it = 0; it < 3; it++) {
+      const d = f(x, y, z);
+      gx = f(x + e, y, z) - f(x - e, y, z); gy = f(x, y + e, z) - f(x, y - e, z); gz = f(x, y, z + e) - f(x, y, z - e);
+      const gl = Math.hypot(gx, gy, gz) || 1; gx /= gl; gy /= gl; gz /= gl;
+      x -= gx * d; y -= gy * d; z -= gz * d;
+    }
+    pos[v] = x; pos[v + 1] = y; pos[v + 2] = z; N[v] = gx; N[v + 1] = gy; N[v + 2] = gz;
+    handColor(rig, x, y, z, gy, col); C[v] = Math.max(0, col[0]) ** 2.2; C[v + 1] = Math.max(0, col[1]) ** 2.2; C[v + 2] = Math.max(0, col[2]) ** 2.2;
+  }
+  // 면 방향을 법선과 맞춤
+  for (let t = 0; t < idx.length; t += 3) {
+    const a = idx[t] * 3, b = idx[t + 1] * 3, c = idx[t + 2] * 3;
+    const ux = pos[b] - pos[a], uy = pos[b + 1] - pos[a + 1], uz = pos[b + 2] - pos[a + 2], vx = pos[c] - pos[a], vy = pos[c + 1] - pos[a + 1], vz = pos[c + 2] - pos[a + 2];
+    const cx = uy * vz - uz * vy, cy = uz * vx - ux * vz, cz = ux * vy - uy * vx;
+    if (cx * (N[a] + N[b] + N[c]) + cy * (N[a + 1] + N[b + 1] + N[c + 1]) + cz * (N[a + 2] + N[b + 2] + N[c + 2]) < 0) { const s = idx[t + 1]; idx[t + 1] = idx[t + 2]; idx[t + 2] = s; }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(N, 3));
+  g.setAttribute('color', new THREE.BufferAttribute(C, 3));
+  g.setIndex(idx);
+  g.computeBoundingSphere();
   return g;
 }
-// 손 묶음 방향 맞추기: out = 바깥 방향, face = 물건 앞면 방향 (부모 좌표)
-export function aimHand(hand, pos, out, face) {
-  const X = out.clone().normalize(), Z = face.clone().normalize();
-  const Yv = new THREE.Vector3().crossVectors(Z, X).normalize();
-  X.crossVectors(Yv, Z).normalize();
+const SKIN_MAT = () => new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.52, sheen: 0.6, sheenRoughness: 0.45, sheenColor: new THREE.Color('#FFB59A'), clearcoat: 0.08, clearcoatRoughness: 0.5 });
+// scale: 1이면 실제 크기(미터). 반환한 그룹을 placeHand로 놓는다
+export function makeHand({ scale = 1 } = {}) {
+  if (!handGeo) handGeo = buildHandGeometry();
+  const g = new THREE.Group();
+  const m = new THREE.Mesh(handGeo, SKIN_MAT());
+  m.castShadow = true; m.receiveShadow = true;
+  g.add(m); g.scale.setScalar(scale);
+  return g;
+}
+// 손바닥 가운데를 pos에, 손바닥이 palm 방향, 손가락이 fingers 방향을 보게
+export function placeHand(hand, pos, palm, fingers) {
+  const Y = palm.clone().normalize(), Z = fingers.clone().addScaledVector(Y, -fingers.dot(Y)).normalize(), X = new THREE.Vector3().crossVectors(Y, Z);
+  hand.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(X, Y, Z));
   hand.position.copy(pos);
-  hand.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(X, Yv, Z));
 }
 
-// ── 대문: 붉은 두 짝 문 + 단청 인방 + 기와 지붕. 바닥 가운데가 원점, 문 앞면은 z≈0.05 ──
 export function makeGate() {
   const g = new THREE.Group();
   const DW = 1.15, DH = 2.5;

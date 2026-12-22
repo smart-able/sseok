@@ -50,7 +50,7 @@
 </div>
 <script src="common.js"></script>
 <script type="module">
-import { THREE, createStage, body, rnd, makeHand, aimHand } from './scene3d.js';
+import { THREE, createStage, body, rnd, makeHand, placeHand } from './scene3d.js';
 
 const $ = (id) => document.getElementById(id);
 const host = $('stage'), video = $('cam'), hint = $('hint');
@@ -219,10 +219,12 @@ const REACH = 1.48 * PS * Math.sin(TILT) + 0.012; // 벽에 닿을 때 접시 �
 const holder = new THREE.Group();
 holder.quaternion.copy(handQ);
 st.scene.add(holder);
-const GA = 0.7, GRIP = new THREE.Vector3(Math.cos(GA) * 1.47 * PS, 0.27 * PS, Math.sin(GA) * 1.47 * PS);
+// 오른손을 활짝 펴서 손가락 위에 접시를 받침: 손바닥이 나를 보고, 손가락은 접시 뒤로
+const GA = +(new URLSearchParams(location.search).get('ga') || 0.6), HS = 2.3;
 {
-  const h = makeHand({ unit: 0.0019, back: 0.27 * PS + 0.006, front: 0.04 * PS + 0.008 });
-  aimHand(h, GRIP, new THREE.Vector3(Math.cos(GA), 0, Math.sin(GA)), Y);
+  const h = makeHand({ scale: HS });
+  const dir = new THREE.Vector3(Math.cos(GA), 0, Math.sin(GA));
+  placeHand(h, dir.clone().multiplyScalar(1.47 * PS + 0.1).setY(-0.055), Y, dir.clone().negate());
   holder.add(h);
 }
 
