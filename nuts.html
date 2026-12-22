@@ -72,7 +72,7 @@ function walnut() {
   const f = waves(26, 7, 19), f2 = waves(10, 3, 6), dark = col('#24120A'), light = col('#8E5E2E');
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, side: THREE.DoubleSide });
   const half = (side) => {
-    const g = new THREE.SphereGeometry(1, 128, 96, side * Math.PI, Math.PI);
+    const g = new THREE.SphereGeometry(1, 96, 64, side * Math.PI, Math.PI);
     g.rotateY(Math.PI / 2);
     const p = g.attributes.position, v = new THREE.Vector3(), vals = [];
     for (let i = 0; i < p.count; i++) {
@@ -90,7 +90,7 @@ function walnut() {
     return m;
   };
   const kf = waves(10, 6, 14);
-  const kg = new THREE.SphereGeometry(0.78, 64, 48);
+  const kg = new THREE.SphereGeometry(0.78, 40, 28);
   const kp = kg.attributes.position, v = new THREE.Vector3();
   for (let i = 0; i < kp.count; i++) { v.fromBufferAttribute(kp, i); const n = v.clone().normalize(); const groove = Math.exp(-(n.x * n.x) / 0.004); v.multiplyScalar(1 + 0.12 * kf(n) - 0.12 * groove); kp.setXYZ(i, v.x, v.y * 1.05, v.z * 0.9); }
   kg.computeVertexNormals();
@@ -117,7 +117,7 @@ function peanut() {
   const pts = [];
   for (let i = 0; i <= 64; i++) { const y = -L + (i / 64) * 2 * L; pts.push(new THREE.Vector2(Math.max(0.0001, rad(y)), y)); }
   const half = (side) => {
-    const g = new THREE.LatheGeometry(pts, 72, side * Math.PI, Math.PI);
+    const g = new THREE.LatheGeometry(pts, 56, side * Math.PI, Math.PI);
     const p = g.attributes.position, vals = [];
     for (let i = 0; i < p.count; i++) {
       const x = p.getX(i), y = p.getY(i), z = p.getZ(i), r = Math.hypot(x, z);
@@ -144,7 +144,7 @@ function peanut() {
   // 알맹이: 갸름한 타원, 붉은 갈색 속껍질에 가는 결
   const kc1 = col('#73341F'), kc2 = col('#A85E40');
   const kernel = (x) => {
-    const g = new THREE.SphereGeometry(0.4, 48, 32);
+    const g = new THREE.SphereGeometry(0.4, 32, 20);
     g.scale(1.3, 0.92, 0.95);
     const p = g.attributes.position, v = new THREE.Vector3();
     for (let i = 0; i < p.count; i++) {
@@ -154,7 +154,7 @@ function peanut() {
     }
     g.computeVertexNormals();
     paint(g, (q) => lerpC(kc1, kc2, 0.55 + 0.3 * Math.sin(q.y * 40 + q.z * 25 + q.x * 6) * Math.sin(q.z * 13)));
-    const m = new THREE.Mesh(g, new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.5, sheen: 0.5, sheenColor: '#E8B49A' }));
+    const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55 }));
     m.position.set(x, -0.04, 0);
     m.castShadow = true;
     return m;
@@ -165,7 +165,7 @@ function peanut() {
 // ── 밤: 반들반들한 껍질, 아래는 밝은 밑동 ──
 function chestnut() {
   const shell = col('#4A2410'), shell2 = col('#7A3E1C'), base = col('#C9A56E');
-  const mat = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.3, clearcoat: 0.6, clearcoatRoughness: 0.2, side: THREE.DoubleSide });
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.22, side: THREE.DoubleSide });
   const H = 1.75;
   const rad = (t) => 2.0 * Math.sqrt(t) * Math.pow(1 - t, 0.55);
   const pts = [];
@@ -195,6 +195,8 @@ function chestnut() {
 const KINDS = [['walnut', walnut], ['peanut', peanut], ['chestnut', chestnut]];
 let kindIdx = 0, nut = null, nutDrop = null, busy = true;
 const S0 = 0.82; // 부럼 크기
+const PROXY_GEO = new THREE.SphereGeometry(1, 16, 12);
+const PROXY_MAT = new THREE.MeshBasicMaterial({ visible: false });
 
 function newNut() {
   const [k, make] = KINDS[kindIdx % KINDS.length];
@@ -202,10 +204,15 @@ function newNut() {
   const g = new THREE.Group();
   n.kernels.forEach((m) => g.add(m));
   n.halves.forEach((m) => g.add(m));
+  // 망치 조준용 보이지 않는 간단한 껍데기 (복잡한 껍질을 매번 검사하면 느려요)
+  const box = new THREE.Box3().setFromObject(g), sz = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
+  const proxy = new THREE.Mesh(PROXY_GEO, PROXY_MAT);
+  proxy.scale.set(sz.x / 2, sz.y / 2, sz.z / 2); proxy.position.copy(c);
+  g.add(proxy);
   g.scale.setScalar(S0);
   g.rotation.y = rnd(-0.25, 0.25);
   st.scene.add(g);
-  nut = { ...n, k, g, restY: n.rest * S0, squash: 0, hits: 0 };
+  nut = { ...n, k, g, proxy, restY: n.rest * S0, squash: 0, hits: 0 };
   nutDrop = dropper(g, nut.restY, 3.2);
   document.querySelectorAll('.kinds span').forEach((s) => {
     const on = s.dataset.k === k;
@@ -276,7 +283,7 @@ const tmpV = new THREE.Vector3();
 function aimAt(ev) {
   const rc = st.ray(ev);
   let h = null;
-  if (nut && !busy) h = rc.intersectObjects(nut.halves, false)[0] || null;
+  if (nut && !busy) h = rc.intersectObject(nut.proxy, false)[0] || null;
   if (h) aimTo.copy(h.point);
   else if (rc.ray.intersectPlane(plane, tmpV)) aimTo.copy(tmpV);
   return h;
@@ -340,6 +347,7 @@ function crack(at) {
       st.bodies.push(body(k, V(rnd(-0.4, 0.4), rnd(2.2, 2.8), rnd(0.2, 0.5)), V(rnd(-4, 4), rnd(-4, 4), rnd(-4, 4)), { bounce: 0.4, life: LIFE + 0.2, fadeMats: own(k) }));
     });
   }
+  n.g.remove(n.proxy);
   st.scene.remove(n.g);
   const sp = st.toScreen(at);
   S.shout(host, sp.x, sp.y - 50, S.pick(SHOUTS));
@@ -375,6 +383,15 @@ host.addEventListener('keydown', (ev) => {
   swing = 0; pendingHit = { h: { point: p } };
 });
 
+// 세 가지 부럼의 그림 방식을 미리 준비해 둠 (처음 나올 때 멈칫하지 않게)
+{
+  const warm = new THREE.Group();
+  KINDS.forEach(([, make]) => { const n = make(); [...n.halves, ...n.kernels].forEach((m) => warm.add(m)); });
+  warm.position.y = -50; st.scene.add(warm);
+  try { st.renderer.compile(st.scene, st.camera); } catch (e) {}
+  st.scene.remove(warm);
+  warm.traverse((m) => { if (m.geometry) m.geometry.dispose(); });
+}
 newNut();
 if (STILL) { aimTo.set(0.1, nut.top * S0 * 0.75, 0.25); aim.copy(aimTo); hammer.visible = true; }
 // 화면 확인용: ?testhit&k=1 이면 (k번째 부럼을) 바로 깨고 조각을 멈춰 둠

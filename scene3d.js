@@ -10,13 +10,13 @@ export { rnd };
 
 function makeSoban() {
   const g = new THREE.Group();
-  const lacquer = new THREE.MeshPhysicalMaterial({ color: '#6E120F', roughness: 0.42, clearcoat: 0.55, clearcoatRoughness: 0.25 });
+  const lacquer = new THREE.MeshStandardMaterial({ color: '#5E0F0C', roughness: 0.36 });
   const dark = new THREE.MeshStandardMaterial({ color: '#4A0F0C', roughness: 0.5 });
-  const top = new THREE.Mesh(new THREE.CylinderGeometry(TABLE_R, TABLE_R, 0.16, 128), lacquer);
+  const top = new THREE.Mesh(new THREE.CylinderGeometry(TABLE_R, TABLE_R, 0.16, 72), lacquer);
   top.position.y = -0.08; top.receiveShadow = true; g.add(top);
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(TABLE_R, 0.055, 16, 128), lacquer);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(TABLE_R, 0.055, 8, 72), lacquer);
   rim.rotation.x = Math.PI / 2; rim.position.y = -0.01; rim.receiveShadow = true; g.add(rim);
-  const apron = new THREE.Mesh(new THREE.CylinderGeometry(TABLE_R - 0.25, TABLE_R - 0.15, 0.32, 96, 1, true), dark);
+  const apron = new THREE.Mesh(new THREE.CylinderGeometry(TABLE_R - 0.25, TABLE_R - 0.15, 0.32, 48, 1, true), dark);
   apron.position.y = -0.32; g.add(apron);
   for (let i = 0; i < 4; i++) {
     const a = Math.PI / 4 + i * Math.PI / 2;
@@ -29,7 +29,9 @@ function makeSoban() {
 
 export function createStage(host, opts = {}) {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
-  renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+  // 폰 화면은 픽셀이 아주 촘촘해서 그대로 그리면 느려요. 1.5배까지만, 그래도 느리면 더 낮춤.
+  let dpr = Math.min(1.5, window.devicePixelRatio || 1);
+  renderer.setPixelRatio(dpr);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -48,14 +50,16 @@ export function createStage(host, opts = {}) {
   const key = new THREE.DirectionalLight('#FFF6E8', 2.6);
   key.position.set(2.2, 6.5, 3.2);
   key.castShadow = true;
-  key.shadow.mapSize.set(2048, 2048);
+  key.shadow.mapSize.set(1024, 1024);
   Object.assign(key.shadow.camera, { left: -3.5, right: 3.5, top: 3.5, bottom: -3.5, near: 1, far: 20 });
   key.shadow.bias = -0.0004; key.shadow.normalBias = 0.02; key.shadow.radius = 3;
   scene.add(key);
   const back = new THREE.DirectionalLight('#BDE6D8', 0.7);
   back.position.set(-3, 3, -4);
   scene.add(back);
-  scene.add(makeSoban());
+  const set = opts.set || 'table';
+  if (set === 'table') scene.add(makeSoban());
+  const world = { rim: set === 'table', wallZ: opts.wallZ ?? null };
 
   const camera = new THREE.PerspectiveCamera(opts.fov || 30, 1, 0.1, 100);
   const look = opts.look || new THREE.Vector3(0, 0.2, 0);
@@ -70,7 +74,7 @@ export function createStage(host, opts = {}) {
     const v = THREE.MathUtils.degToRad(camera.fov) / 2;
     const hf = Math.atan(Math.tan(v) * camera.aspect);
     const dist = Math.max((opts.fitWidth || 3.6) / 2 / Math.tan(hf), (opts.fitHeight || 3) / 2 / Math.tan(v));
-    base.copy(look).addScaledVector(dir, dist);
+    if (opts.eye) base.copy(opts.eye); else base.copy(look).addScaledVector(dir, dist);
     camera.position.copy(base);
     camera.lookAt(look);
     camera.updateProjectionMatrix();
@@ -99,11 +103,17 @@ export function createStage(host, opts = {}) {
 
   const frames = [];
   const bodies = [];
-  let last = performance.now();
+  let last = performance.now(), slow = 0, fast = 0;
   function loop(now) {
-    const dt = Math.min(0.033, (now - last) / 1000); last = now;
+    const raw = (now - last) / 1000;
+    const dt = Math.min(0.033, raw); last = now;
+    // 계속 느리면(30fps 아래) 해상도를 한 단계 낮춤
+    if (raw < 0.25) {
+      if (raw > 0.034) slow++; else slow = Math.max(0, slow - 0.5);
+      if (slow > 45 && dpr > 0.75) { dpr = Math.max(0.75, dpr - 0.35); renderer.setPixelRatio(dpr); resize(); slow = 0; }
+    }
     for (const f of frames) f(dt);
-    stepBodies(bodies, dt, scene);
+    stepBodies(bodies, dt, scene, world);
     if (shakeAmt > 0.001) {
       camera.position.copy(base).add(tmp.set(rnd(-1, 1), rnd(-1, 1), 0).multiplyScalar(shakeAmt));
       shakeAmt *= Math.pow(0.002, dt);
@@ -113,7 +123,7 @@ export function createStage(host, opts = {}) {
   }
   requestAnimationFrame(loop);
 
-  return { renderer, scene, camera, canvas: cv, ray, toScreen, shake, bodies, onFrame: (f) => frames.push(f) };
+  return { renderer, scene, camera, key, canvas: cv, ray, toScreen, shake, bodies, onFrame: (f) => frames.push(f) };
 }
 
 // ── 단순한 물리: 중력, 상판에 튕김, 테두리에 막힘, 시간이 지나면 사라짐 ──
@@ -136,7 +146,7 @@ function sampleVerts(obj, max = 360) {
 export function body(obj, v, w, o = {}) {
   return { obj, v, w, bounce: o.bounce ?? 0.3, life: o.life ?? 1.6, age: 0, fadeMats: o.fadeMats || [], dispose: o.dispose !== false, flat: !!o.flat, pts: sampleVerts(obj) };
 }
-function stepBodies(list, dt, scene) {
+function stepBodies(list, dt, scene, world) {
   for (let i = list.length - 1; i >= 0; i--) {
     const b = list[i];
     b.age += dt;
@@ -147,12 +157,13 @@ function stepBodies(list, dt, scene) {
     const p = b.obj.position;
     b.obj.updateMatrixWorld(true);
     const e = b.obj.matrixWorld.elements, P = b.pts;
-    let minY = Infinity, maxR = 0, rx = 0, rz = 0;
+    let minY = Infinity, minZ = Infinity, maxR = 0, rx = 0, rz = 0;
     for (let k = 0; k < P.length; k += 3) {
       const x = P[k], y = P[k + 1], z = P[k + 2];
       const wy = e[1] * x + e[5] * y + e[9] * z + e[13];
       if (wy < minY) minY = wy;
       const wx = e[0] * x + e[4] * y + e[8] * z + e[12], wz = e[2] * x + e[6] * y + e[10] * z + e[14];
+      if (wz < minZ) minZ = wz;
       const r = Math.hypot(wx, wz);
       if (r > maxR) { maxR = r; rx = wx; rz = wz; }
     }
@@ -171,7 +182,12 @@ function stepBodies(list, dt, scene) {
       }
     }
     // 테두리: 밖으로 나가려 하면 안쪽으로 튕김
-    if (maxR > WALL) {
+    // 벽(방 모드): 뚫고 들어가지 않고 튕겨 나옴
+    if (world.wallZ != null && minZ < world.wallZ) {
+      p.z += world.wallZ - minZ;
+      if (b.v.z < 0) { b.v.z *= -b.bounce; b.w.multiplyScalar(0.8); }
+    }
+    if (world.rim && maxR > WALL) {
       const nx = rx / maxR, nz = rz / maxR, over = maxR - WALL;
       p.x -= nx * over; p.z -= nz * over;
       const vr = b.v.x * nx + b.v.z * nz;
