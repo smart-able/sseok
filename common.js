@@ -4,23 +4,34 @@
   const ua = navigator.userAgent || '';
   const url = location.href;
   const android = /Android/i.test(ua), ios = /iPhone|iPad|iPod/i.test(ua);
-  if (/KAKAOTALK/i.test(ua)) { location.href = 'kakaotalk://web/openExternal?url=' + encodeURIComponent(url); return guide(); }
+  // 넘기기는 한 번만: 넘긴 뒤 같은 페이지로 되돌아오면(넘길 브라우저가 없거나, 그 앱이 곧 기본 브라우저일 때)
+  // 또 넘기면 열렸다 닫혔다 깜박이며 끝없이 반복돼요. 최근에 시도했으면 안내만 띄움
+  const KEY = 'sseok.escape';
+  let tried = /[?&]inapp=1/.test(url);
+  try { tried = tried || Date.now() - (+localStorage.getItem(KEY) || 0) < 60000; } catch (e) {}
+  const mark = () => { try { localStorage.setItem(KEY, String(Date.now())); } catch (e) {} };
+  if (/KAKAOTALK/i.test(ua) && tried) return guide();
+  if (/KAKAOTALK/i.test(ua)) { mark(); location.href = 'kakaotalk://web/openExternal?url=' + encodeURIComponent(url); return guide(); }
   if (/\bLine\//i.test(ua)) {
     if (!/[?&]openExternalBrowser=1/.test(url)) {
       const u = new URL(url); u.searchParams.set('openExternalBrowser', '1'); location.replace(u.toString());
     }
     return;
   }
-  const inApp = /Instagram|FBAN|FBAV|NAVER\(inapp|DaumApps|BAND\/|everytimeApp|Whale\/.*inapp|; wv\)/i.test(ua);
+  // 알려진 앱 안 브라우저만 (일반 웹뷰 기반 브라우저는 그대로 둠: 그게 기본 브라우저면 자기 자신으로 계속 넘겨져요)
+  const inApp = /Instagram|FBAN|FBAV|NAVER\(inapp|DaumApps|BAND\/|everytimeApp|Whale\/.*inapp/i.test(ua);
   if (!inApp) return;
+  if (tried) return guide();
   if (android) {
-    const u = new URL(url);
-    location.href = 'intent://' + u.host + u.pathname + u.search + u.hash + '#Intent;scheme=https;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;S.browser_fallback_url=' + encodeURIComponent(url) + ';end';
+    mark();
+    const u = new URL(url), back = new URL(url); back.searchParams.set('inapp', '1');
+    location.href = 'intent://' + u.host + u.pathname + u.search + u.hash + '#Intent;scheme=https;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;S.browser_fallback_url=' + encodeURIComponent(back.toString()) + ';end';
     return guide();
   }
   if (ios) guide();
 
   function guide() {
+    try { if (sessionStorage.getItem('sseok.stay')) return; } catch (e) {}
     const show = () => {
       if (document.getElementById('inapp')) return;
       const d = document.createElement('div');
@@ -36,7 +47,7 @@
         try { await navigator.clipboard.writeText(url); document.getElementById('inappCopy').textContent = '복사했어요. 브라우저에 붙여넣어요'; }
         catch (e) { prompt('이 주소를 복사해요', url); }
       };
-      document.getElementById('inappClose').onclick = () => d.remove();
+      document.getElementById('inappClose').onclick = () => { d.remove(); try { sessionStorage.setItem('sseok.stay', '1'); } catch (e) {} };
     };
     // 바로 넘어가면 안내가 필요 없으니 잠깐 기다렸다가 띄움
     setTimeout(() => { if (document.visibilityState === 'visible') (document.body ? show() : addEventListener('DOMContentLoaded', show)); }, 1200);
